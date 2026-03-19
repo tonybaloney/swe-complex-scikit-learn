@@ -196,8 +196,10 @@ def _get_response_values(
         If the shape of `y_pred` is not consistent for binary classifier.
         If the response method can be applied to a classifier only and
         `estimator` is a regressor.
+        If `estimator` is not a classifier, an outlier detector, or a
+        regressor.
     """
-    from sklearn.base import is_classifier, is_outlier_detector
+    from sklearn.base import is_classifier, is_outlier_detector, is_regressor
 
     if is_classifier(estimator):
         prediction_method = _check_response_method(estimator, response_method)
@@ -232,7 +234,7 @@ def _get_response_values(
     elif is_outlier_detector(estimator):
         prediction_method = _check_response_method(estimator, response_method)
         y_pred, pos_label = prediction_method(X), None
-    else:  # estimator is a regressor
+    elif is_regressor(estimator):
         if response_method != "predict":
             raise ValueError(
                 f"{estimator.__class__.__name__} should either be a classifier to be "
@@ -242,6 +244,14 @@ def _get_response_values(
             )
         prediction_method = estimator.predict
         y_pred, pos_label = prediction_method(X), None
+    else:
+        raise ValueError(
+            f"{estimator.__class__.__name__} is not a classifier, an outlier "
+            "detector, or a regressor. The supported response methods are: "
+            "predict_proba, predict_log_proba, decision_function, and predict "
+            "for classifiers; decision_function and predict for outlier "
+            "detectors; predict for regressors."
+        )
 
     if return_response_method_used:
         return y_pred, pos_label, prediction_method.__name__

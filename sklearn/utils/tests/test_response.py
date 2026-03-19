@@ -32,11 +32,27 @@ X_binary, y_binary = X[:100], y[:100]
     "response_method", ["decision_function", "predict_proba", "predict_log_proba"]
 )
 def test_get_response_values_regressor_error(response_method):
-    """Check the error message with regressor an not supported response
+    """Check the error message with regressor and not supported response
     method."""
+    X, y = make_regression(n_samples=10, random_state=0)
+    my_estimator = LinearRegression().fit(X, y)
+    err_msg = f"{my_estimator.__class__.__name__} should either be a classifier"
+    with pytest.raises(ValueError, match=err_msg):
+        _get_response_values(my_estimator, X, response_method=response_method)
+
+
+@pytest.mark.parametrize(
+    "response_method", ["decision_function", "predict_proba", "predict_log_proba"]
+)
+def test_get_response_values_unrecognized_estimator(response_method):
+    """Check the error message when the estimator is not a classifier, outlier
+    detector, or regressor."""
     my_estimator = _MockEstimatorOnOffPrediction(response_methods=[response_method])
     X = "mocking_data", "mocking_target"
-    err_msg = f"{my_estimator.__class__.__name__} should either be a classifier"
+    err_msg = (
+        f"{my_estimator.__class__.__name__} is not a classifier, an outlier "
+        "detector, or a regressor."
+    )
     with pytest.raises(ValueError, match=err_msg):
         _get_response_values(my_estimator, X, response_method=response_method)
 
