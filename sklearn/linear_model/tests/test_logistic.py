@@ -751,6 +751,27 @@ def test_multinomial_cv_iris(use_legacy_attributes):
     assert np.min(brier_scores) < 0.8
 
 
+def test_logistic_cv_unobserved_classes_neg_log_loss():
+    X, y = load_digits(return_X_y=True)
+
+    X_rare = X[y == 9][:2]
+    y_rare = y[y == 9][:2]
+    X = np.vstack([X[y != 9], X_rare])
+    y = np.hstack([y[y != 9], y_rare])
+
+    clf = LogisticRegressionCV(
+        scoring="neg_log_loss",
+        multi_class="multinomial",
+        random_state=1,
+        cv=3,
+        max_iter=100,
+        use_legacy_attributes=False,
+    )
+    clf.fit(X, y)
+
+    assert set(clf.scores_) == set(clf.classes_)
+
+
 def test_logistic_regression_solvers(global_random_seed):
     """Test solvers converge to the same result."""
     X, y = make_classification(
