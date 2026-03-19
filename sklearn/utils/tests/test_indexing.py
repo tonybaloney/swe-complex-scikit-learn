@@ -150,6 +150,7 @@ def test_determine_key_type_array_api(array_namespace, device_, dtype_name):
         -1,
         [1, 3],
         np.array([1, 3]),
+        np.array([1.0, 3.0]),
         slice(1, 2),
         [True, False, True, True],
         np.asarray([False, False, False, False]),
