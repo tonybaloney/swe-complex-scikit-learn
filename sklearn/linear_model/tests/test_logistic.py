@@ -2586,3 +2586,29 @@ def test_lr_penalty_l1ratio_incompatible(penalty, l1_ratio):
     msg = f"Inconsistent values: penalty={penalty} with l1_ratio={l1_ratio}"
     with pytest.warns(UserWarning, match=msg):
         lr.fit(X, y)
+
+
+def test_predict_proba_lr_no_nan_with_large_negative_decision_function():
+    """Test that _predict_proba_lr does not return NaN when all classes have
+    large negative decision function values.
+
+    Non-regression test for:
+    https://github.com/scikit-learn/scikit-learn/issues/33168
+    """
+    X = np.array([[1, 2], [3, 4], [5, 6]])
+    y = np.array([0, 1, 2])
+
+    clf = SGDClassifier(loss="log_loss", random_state=42)
+    clf.fit(X, y)
+
+    # Force large negative decision function values by setting extreme
+    # coefficients so that expit maps everything to ~0.
+    clf.coef_ = np.full_like(clf.coef_, -1000.0)
+    clf.intercept_ = np.full_like(clf.intercept_, -1000.0)
+
+    proba = clf.predict_proba(X)
+
+    assert not np.any(np.isnan(proba)), "predict_proba should not return NaN"
+    assert_allclose(proba.sum(axis=1), 1.0)
+    # When all decision values are extremely negative, uniform is expected
+    assert_allclose(proba, 1.0 / 3.0)
