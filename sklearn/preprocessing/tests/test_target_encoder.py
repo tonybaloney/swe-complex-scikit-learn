@@ -8,6 +8,7 @@ from numpy.testing import assert_allclose, assert_array_equal
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import Ridge
 from sklearn.model_selection import (
+    GroupKFold,
     KFold,
     ShuffleSplit,
     StratifiedKFold,
@@ -325,6 +326,22 @@ def test_errors(y, msg):
     enc = TargetEncoder()
     with pytest.raises(ValueError, match=msg):
         enc.fit_transform(X, y)
+
+
+def test_groups_fit_transform_continuous(global_random_seed):
+    rng = np.random.RandomState(global_random_seed)
+    groups = np.repeat(np.arange(6), 6)
+    X = np.repeat(np.arange(3), 12).reshape(-1, 1)
+    y = rng.uniform(low=-10, high=20, size=X.shape[0])
+
+    enc = TargetEncoder(smooth=5.0, cv=3, random_state=global_random_seed)
+    Xt = enc.fit_transform(X, y, groups=groups)
+
+    cv = GroupKFold(n_splits=3, shuffle=True, random_state=global_random_seed)
+    for _, test_idx in cv.split(X, y, groups):
+        train_idx = np.setdiff1d(np.arange(X.shape[0]), test_idx)
+        current_encoding = _encode_target(X[train_idx, 0], y[train_idx], 3, smooth=5.0)
+        assert_allclose(Xt[test_idx, 0], current_encoding[X[test_idx, 0]])
 
 
 def test_use_regression_target():
