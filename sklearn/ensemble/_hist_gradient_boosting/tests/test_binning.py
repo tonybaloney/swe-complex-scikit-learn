@@ -487,3 +487,70 @@ def test_categorical_parameters(is_categorical, known_categories, match):
     )
     with pytest.raises(ValueError, match=match):
         bin_mapper.fit(X)
+
+
+def test_find_binning_thresholds_with_sample_weight():
+    """Check that weighted thresholds match those from repeated samples."""
+    rng = np.random.RandomState(0)
+    n_samples = 100
+    max_bins = 255
+
+    X = rng.normal(size=(n_samples, 2)).astype(X_DTYPE)
+    sample_weight = rng.randint(1, 10, size=n_samples).astype(np.float64)
+    X_repeated = np.repeat(X, sample_weight.astype(int), axis=0)
+
+    for f_idx in range(2):
+        thresholds_weighted = _find_binning_thresholds(
+            X[:, f_idx], max_bins, sample_weight=sample_weight
+        )
+        thresholds_repeated = _find_binning_thresholds(
+            X_repeated[:, f_idx], max_bins
+        )
+        assert_allclose(thresholds_weighted, thresholds_repeated)
+
+
+@pytest.mark.parametrize("low_weight", [0, 1])
+def test_bin_mapper_with_sample_weight(low_weight):
+    """Check that _BinMapper.fit with sample weights matches repeated samples.
+
+    When low_weight=0, zero-weight samples must be ignored. This is a
+    non-regression test for https://github.com/scikit-learn/scikit-learn/issues/27117
+    """
+    rng = np.random.RandomState(42)
+    n_samples = 100
+    n_features = 2
+
+    X = rng.normal(size=(n_samples, n_features)).astype(X_DTYPE)
+    sample_weight = rng.randint(low_weight, 10, size=n_samples).astype(np.float64)
+    X_repeated = np.repeat(X, sample_weight.astype(int), axis=0)
+
+    mapper_weighted = _BinMapper(n_bins=256, subsample=None).fit(
+        X, sample_weight=sample_weight
+    )
+    mapper_repeated = _BinMapper(n_bins=256, subsample=None).fit(X_repeated)
+
+    for f_idx in range(n_features):
+        assert_allclose(
+            mapper_weighted.bin_thresholds_[f_idx],
+            mapper_repeated.bin_thresholds_[f_idx],
+        )
+
+    assert_array_equal(mapper_weighted.transform(X), mapper_repeated.transform(X))
+
+
+def test_bin_mapper_sample_weight_with_missing_values():
+    """Check that sample weights work correctly alongside missing values."""
+    X = np.array(
+        [[1.0, np.nan], [2.0, 1.0], [3.0, 2.0], [np.nan, 3.0], [4.0, 4.0]],
+        dtype=X_DTYPE,
+    )
+    sample_weight = np.array([1.0, 2.0, 3.0, 1.0, 1.0])
+
+    mapper = _BinMapper(n_bins=256, subsample=None).fit(
+        X, sample_weight=sample_weight
+    )
+
+    assert len(mapper.bin_thresholds_) == 2
+    for thresholds in mapper.bin_thresholds_:
+        assert thresholds.dtype == X_DTYPE
+        assert not np.any(np.isnan(thresholds))
