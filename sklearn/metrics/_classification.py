@@ -339,10 +339,17 @@ def _validate_multiclass_probabilistic_prediction(
         "y_pred": ["array-like", "sparse matrix"],
         "normalize": ["boolean"],
         "sample_weight": ["array-like", None],
+        "zero_division": [
+            Options(Real, {0.0, 1.0}),
+            "nan",
+            StrOptions({"warn"}),
+        ],
     },
     prefer_skip_nested_validation=True,
 )
-def accuracy_score(y_true, y_pred, *, normalize=True, sample_weight=None):
+def accuracy_score(
+    y_true, y_pred, *, normalize=True, sample_weight=None, zero_division="warn"
+):
     """Accuracy classification score.
 
     In multilabel classification, this function computes subset accuracy:
@@ -367,6 +374,13 @@ def accuracy_score(y_true, y_pred, *, normalize=True, sample_weight=None):
 
     sample_weight : array-like of shape (n_samples,), default=None
         Sample weights.
+
+    zero_division : {"warn", 0.0, 1.0, np.nan}, default="warn"
+        Sets the value to return when there is a zero division, e.g. when
+        ``y_true`` and ``y_pred`` are empty. If set to "warn", returns ``0.0``,
+        but a warning is also raised.
+
+        .. versionadded:: 1.9
 
     Returns
     -------
@@ -407,6 +421,16 @@ def accuracy_score(y_true, y_pred, *, normalize=True, sample_weight=None):
     y_true, sample_weight = move_to(y_true, sample_weight, xp=xp, device=device)
     # Compute accuracy for each possible representation
     y_true, y_pred = attach_unique(y_true, y_pred)
+
+    if _num_samples(y_true) == 0:
+        if zero_division == "warn":
+            msg = (
+                "accuracy_score is ill-defined and set to 0.0. Use the "
+                "`zero_division` parameter to control this behavior."
+            )
+            warnings.warn(msg, UndefinedMetricWarning, stacklevel=2)
+        return float(_check_zero_division(zero_division))
+
     y_type, y_true, y_pred, sample_weight = _check_targets(
         y_true, y_pred, sample_weight
     )
@@ -876,6 +900,39 @@ def multilabel_confusion_matrix(
     return xp.reshape(xp.stack([tn, fp, fn, tp]).T, (-1, 2, 2))
 
 
+def _metric_handle_division(*, numerator, denominator, metric, zero_division):
+    """Helper to handle zero-division.
+
+    Parameters
+    ----------
+    numerator : numbers.Real
+        The numerator of the division.
+    denominator : numbers.Real
+        The denominator of the division.
+    metric : str
+        Name of the caller metric function.
+    zero_division : {0.0, 1.0, np.nan, "warn"}
+        The strategy to use when encountering 0-denominator.
+
+    Returns
+    -------
+    result : numbers.Real
+        The result of the division.
+    is_zero_division : bool
+        Whether or not we encountered a zero division. This value could be
+        required to early return `result` in the "caller" function.
+    """
+    if np.isclose(denominator, 0):
+        if zero_division == "warn":
+            msg = (
+                f"{metric} is ill-defined and set to 0.0. Use the "
+                "`zero_division` parameter to control this behavior."
+            )
+            warnings.warn(msg, UndefinedMetricWarning, stacklevel=3)
+        return _check_zero_division(zero_division), True
+    return numerator / denominator, False
+
+
 @validate_params(
     {
         "y1": ["array-like"],
@@ -883,10 +940,17 @@ def multilabel_confusion_matrix(
         "labels": ["array-like", None],
         "weights": [StrOptions({"linear", "quadratic"}), None],
         "sample_weight": ["array-like", None],
+        "zero_division": [
+            Options(Real, {0.0, 1.0}),
+            "nan",
+            StrOptions({"warn"}),
+        ],
     },
     prefer_skip_nested_validation=True,
 )
-def cohen_kappa_score(y1, y2, *, labels=None, weights=None, sample_weight=None):
+def cohen_kappa_score(
+    y1, y2, *, labels=None, weights=None, sample_weight=None, zero_division="warn"
+):
     r"""Compute Cohen's kappa: a statistic that measures inter-annotator agreement.
 
     This function computes Cohen's kappa [1]_, a score that expresses the level
@@ -926,6 +990,14 @@ def cohen_kappa_score(y1, y2, *, labels=None, weights=None, sample_weight=None):
 
     sample_weight : array-like of shape (n_samples,), default=None
         Sample weights.
+
+    zero_division : {"warn", 0.0, 1.0, np.nan}, default="warn"
+        Sets the return value when there is a zero division. This is the case
+        when both labelings ``y1`` and ``y2`` both exclusively contain a single
+        class (e.g. ``[0, 0, 0, 0]``) or when both are empty. If set to
+        "warn", returns ``0.0``, but a warning is also raised.
+
+        .. versionadded:: 1.9
 
     Returns
     -------
@@ -974,7 +1046,18 @@ def cohen_kappa_score(y1, y2, *, labels=None, weights=None, sample_weight=None):
     confusion = xp.astype(confusion, max_float_dtype, copy=False)
     sum0 = xp.sum(confusion, axis=0)
     sum1 = xp.sum(confusion, axis=1)
-    expected = xp.linalg.outer(sum0, sum1) / xp.sum(sum0)
+
+    numerator = xp.linalg.outer(sum0, sum1)
+    denominator = float(xp.sum(sum0))
+    expected, is_zero_division = _metric_handle_division(
+        numerator=numerator,
+        denominator=denominator,
+        metric="cohen_kappa_score",
+        zero_division=zero_division,
+    )
+
+    if is_zero_division:
+        return float(expected)
 
     if weights is None:
         w_mat = xp.ones([n_classes, n_classes], dtype=max_float_dtype, device=device_)
@@ -987,8 +1070,18 @@ def cohen_kappa_score(y1, y2, *, labels=None, weights=None, sample_weight=None):
         else:
             w_mat = (w_mat - w_mat.T) ** 2
 
-    k = xp.sum(w_mat * confusion) / xp.sum(w_mat * expected)
-    return float(1 - k)
+    numerator = float(xp.sum(w_mat * confusion))
+    denominator = float(xp.sum(w_mat * expected))
+    score, is_zero_division = _metric_handle_division(
+        numerator=numerator,
+        denominator=denominator,
+        metric="cohen_kappa_score",
+        zero_division=zero_division,
+    )
+
+    if is_zero_division:
+        return float(score)
+    return float(1 - score)
 
 
 @validate_params(
@@ -1199,10 +1292,15 @@ def jaccard_score(
         "y_true": ["array-like"],
         "y_pred": ["array-like"],
         "sample_weight": ["array-like", None],
+        "zero_division": [
+            Options(Real, {0.0, 1.0}),
+            "nan",
+            StrOptions({"warn"}),
+        ],
     },
     prefer_skip_nested_validation=True,
 )
-def matthews_corrcoef(y_true, y_pred, *, sample_weight=None):
+def matthews_corrcoef(y_true, y_pred, *, sample_weight=None, zero_division="warn"):
     """Compute the Matthews correlation coefficient (MCC).
 
     The Matthews correlation coefficient is used in machine learning as a
@@ -1232,6 +1330,13 @@ def matthews_corrcoef(y_true, y_pred, *, sample_weight=None):
         Sample weights.
 
         .. versionadded:: 0.18
+
+    zero_division : {"warn", 0.0, 1.0, np.nan}, default="warn"
+        Sets the value to return when there is a zero division, i.e. when all
+        predictions and labels are identical. If set to "warn", returns
+        ``0.0``, but a warning is also raised.
+
+        .. versionadded:: 1.9
 
     Returns
     -------
@@ -1288,7 +1393,13 @@ def matthews_corrcoef(y_true, y_pred, *, sample_weight=None):
 
     cov_ypyp_ytyt = cov_ypyp * cov_ytyt
     if cov_ypyp_ytyt == 0:
-        return 0.0
+        if zero_division == "warn":
+            msg = (
+                "matthews_corrcoef is ill-defined and set to 0.0. Use the "
+                "`zero_division` parameter to control this behavior."
+            )
+            warnings.warn(msg, UndefinedMetricWarning, stacklevel=2)
+        return float(_check_zero_division(zero_division))
     else:
         return float(cov_ytyp / np.sqrt(cov_ypyp_ytyt))
 

@@ -950,6 +950,48 @@ def test_zero_division_nan_warning(metric, y_true, y_pred):
     assert result == 0.0
 
 
+@pytest.mark.parametrize("zero_division", [0, 1, np.nan])
+@pytest.mark.parametrize(
+    "metric, y_true, y_pred",
+    [
+        (accuracy_score, [], []),
+        (cohen_kappa_score, [0], [0]),
+        (matthews_corrcoef, [0], [0]),
+    ],
+)
+def test_zero_division_nan_no_warning_other_metrics(
+    metric, y_true, y_pred, zero_division
+):
+    """Check the behaviour of `zero_division` when setting to 0, 1 or np.nan.
+    No `UndefinedMetricWarning` should be raised.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UndefinedMetricWarning)
+        result = metric(y_true, y_pred, zero_division=zero_division)
+
+    if np.isnan(zero_division):
+        assert np.isnan(result)
+    else:
+        assert result == zero_division
+
+
+@pytest.mark.parametrize(
+    "metric, y_true, y_pred",
+    [
+        (accuracy_score, [], []),
+        (cohen_kappa_score, [0], [0]),
+        (matthews_corrcoef, [0], [0]),
+    ],
+)
+def test_zero_division_nan_warning_other_metrics(metric, y_true, y_pred):
+    """Check the behaviour of `zero_division` when setting to "warn".
+    A `UndefinedMetricWarning` should be raised.
+    """
+    with pytest.warns(UndefinedMetricWarning):
+        result = metric(y_true, y_pred, zero_division="warn")
+    assert result == 0.0
+
+
 def test_matthews_corrcoef_against_numpy_corrcoef(global_random_seed):
     rng = np.random.RandomState(global_random_seed)
     y_true = rng.randint(0, 2, size=20)

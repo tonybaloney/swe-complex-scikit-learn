@@ -95,13 +95,19 @@ class ContainerAdapterProtocol(Protocol):
             Container with new names.
         """
 
-    def hstack(self, Xs):
+    def hstack(self, Xs, feature_names=None):
         """Stack containers horizontally (column-wise).
 
         Parameters
         ----------
         Xs : list of containers
             List of containers to stack.
+
+        feature_names : ndarray of str or None, default=None
+            Feature names for the stacked output. If provided, the columns of
+            each container in `Xs` are renamed before stacking to avoid
+            duplicate column names. The total number of feature names must
+            equal the total number of columns across all containers in `Xs`.
 
         Returns
         -------
@@ -147,9 +153,25 @@ class PandasAdapter:
         X.columns = columns
         return X
 
-    def hstack(self, Xs):
+    def hstack(self, Xs, feature_names=None):
         pd = check_library_installed("pandas")
+        if feature_names is not None:
+            Xs = self._rename_before_hstack(Xs, feature_names)
         return pd.concat(Xs, axis=1)
+
+    @staticmethod
+    def _rename_before_hstack(Xs, feature_names):
+        """Rename columns of each container before horizontal stacking."""
+        renamed_Xs = []
+        idx = 0
+        for X in Xs:
+            n_cols = X.shape[1]
+            new_columns = feature_names[idx : idx + n_cols]
+            X = X.copy()
+            X.columns = new_columns
+            renamed_Xs.append(X)
+            idx += n_cols
+        return renamed_Xs
 
 
 class PolarsAdapter:
@@ -178,9 +200,26 @@ class PolarsAdapter:
         X.columns = columns
         return X
 
-    def hstack(self, Xs):
+    def hstack(self, Xs, feature_names=None):
         pl = check_library_installed("polars")
+        if feature_names is not None:
+            Xs = self._rename_before_hstack(Xs, feature_names)
         return pl.concat(Xs, how="horizontal")
+
+    @staticmethod
+    def _rename_before_hstack(Xs, feature_names):
+        """Rename columns of each container before horizontal stacking."""
+        renamed_Xs = []
+        idx = 0
+        for X in Xs:
+            n_cols = X.shape[1]
+            new_columns = feature_names[idx : idx + n_cols].tolist()
+            X = X.rename(
+                dict(zip(X.columns, new_columns))
+            )
+            renamed_Xs.append(X)
+            idx += n_cols
+        return renamed_Xs
 
 
 class ContainerAdaptersManager:
