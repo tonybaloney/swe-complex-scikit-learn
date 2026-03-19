@@ -1355,8 +1355,9 @@ def test_train_test_split_default_test_size(train_size, exp_train, exp_test):
         (False, None),
     ),
 )
+@pytest.mark.parametrize("first_input", ["X", "y"])
 def test_array_api_train_test_split(
-    shuffle, stratify, array_namespace, device, dtype_name
+    shuffle, stratify, first_input, array_namespace, device, dtype_name
 ):
     xp = _array_api_for_tests(array_namespace, device)
 
@@ -1374,12 +1375,17 @@ def test_array_api_train_test_split(
     )
     with config_context(array_api_dispatch=True):
         if stratify is not None:
-            stratify_xp = xp.asarray(stratify)
+            stratify_xp = xp.asarray(stratify, device=device)
         else:
             stratify_xp = stratify
-        X_train_xp, X_test_xp, y_train_xp, y_test_xp = train_test_split(
-            X_xp, y_xp, shuffle=shuffle, stratify=stratify_xp, random_state=0
+        arrays_xp = (X_xp, y_xp) if first_input == "X" else (y_xp, X_xp)
+        train_test_result = train_test_split(
+            *arrays_xp, shuffle=shuffle, stratify=stratify_xp, random_state=0
         )
+        if first_input == "X":
+            X_train_xp, X_test_xp, y_train_xp, y_test_xp = train_test_result
+        else:
+            y_train_xp, y_test_xp, X_train_xp, X_test_xp = train_test_result
 
         # Check that namespace is preserved, has to happen with
         # array_api_dispatch enabled.
