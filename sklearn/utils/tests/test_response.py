@@ -1,4 +1,5 @@
 import warnings
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -32,13 +33,30 @@ X_binary, y_binary = X[:100], y[:100]
     "response_method", ["decision_function", "predict_proba", "predict_log_proba"]
 )
 def test_get_response_values_regressor_error(response_method):
-    """Check the error message with regressor an not supported response
+    """Check the error message with regressor and not supported response
     method."""
     my_estimator = _MockEstimatorOnOffPrediction(response_methods=[response_method])
     X = "mocking_data", "mocking_target"
-    err_msg = f"{my_estimator.__class__.__name__} should either be a classifier"
+    err_msg = (
+        f"{my_estimator.__class__.__name__} should either be a classifier to be "
+        f"used with response_method={response_method} or the response_method "
+        f"should be 'predict'. Got an estimator with response_method={response_method} "
+        "instead."
+    )
     with pytest.raises(ValueError, match=err_msg):
         _get_response_values(my_estimator, X, response_method=response_method)
+
+
+def test_get_response_values_unknown_estimator_type_error():
+    """Check the error message with estimators with no recognized type."""
+    estimator = SimpleNamespace()
+    err_msg = (
+        "SimpleNamespace should either be a classifier or a regressor to be used "
+        "with response_method=predict_proba. Got an estimator that does not define "
+        "the estimator type instead."
+    )
+    with pytest.raises(ValueError, match=err_msg):
+        _get_response_values(estimator, [[0], [1]], response_method="predict_proba")
 
 
 @pytest.mark.parametrize("return_response_method_used", [True, False])
