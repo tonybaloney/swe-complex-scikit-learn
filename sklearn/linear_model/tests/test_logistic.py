@@ -729,14 +729,13 @@ def test_multinomial_cv_iris(use_legacy_attributes):
     assert np.all(clf.scores_ == 0.0)
 
     # We use a proper scoring rule, i.e. the Brier score, to evaluate our classifier.
-    # Because of a bug in LogisticRegressionCV, we need to create our own scoring
-    # function to pass explicitly the labels.
+    # LogisticRegressionCV now automatically injects labels=classes into scorers
+    # whose underlying score function accepts a `labels` parameter.
     scoring = make_scorer(
         brier_score_loss,
         greater_is_better=False,
         response_method="predict_proba",
         scale_by_half=True,
-        labels=classes,
     )
     # We set small Cs, that is strong penalty as the best C is likely the smallest one.
     clf = LogisticRegressionCV(
@@ -749,6 +748,26 @@ def test_multinomial_cv_iris(use_legacy_attributes):
     assert np.all(brier_scores > 0.7)
     # But the best score should be better than the worst value of 1.
     assert np.min(brier_scores) < 0.8
+
+
+@pytest.mark.parametrize("scoring", ["neg_log_loss", "neg_brier_score"])
+def test_logistic_cv_scoring_missing_class_in_fold(scoring):
+    """Test that LogisticRegressionCV works with probabilistic scorers when
+    not all classes are present in every CV fold's test set.
+
+    Non-regression test for https://github.com/scikit-learn/scikit-learn/issues/32828
+    """
+    X, y = iris.data, iris.target
+
+    # KFold(3) on sorted iris data separates the 3 classes perfectly:
+    # each test fold contains only 1 class, each train fold contains 2 classes.
+    cv = KFold(n_splits=3)
+
+    clf = LogisticRegressionCV(
+        cv=cv, scoring=scoring, Cs=np.logspace(-6, 3, 10), use_legacy_attributes=False
+    )
+    # This should not raise a ValueError about mismatched classes.
+    clf.fit(X, y)
 
 
 def test_logistic_regression_solvers(global_random_seed):
