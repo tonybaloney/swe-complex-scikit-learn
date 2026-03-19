@@ -32,13 +32,32 @@ X_binary, y_binary = X[:100], y[:100]
     "response_method", ["decision_function", "predict_proba", "predict_log_proba"]
 )
 def test_get_response_values_regressor_error(response_method):
-    """Check the error message with regressor an not supported response
+    """Check the error message with regressor and not supported response
     method."""
-    my_estimator = _MockEstimatorOnOffPrediction(response_methods=[response_method])
-    X = "mocking_data", "mocking_target"
-    err_msg = f"{my_estimator.__class__.__name__} should either be a classifier"
+    X, y = make_regression(n_samples=10, random_state=0)
+    regressor = LinearRegression().fit(X, y)
+    err_msg = (
+        f"{regressor.__class__.__name__} should either be a classifier"
+        f".*Got a regressor with response_method={response_method}"
+    )
     with pytest.raises(ValueError, match=err_msg):
-        _get_response_values(my_estimator, X, response_method=response_method)
+        _get_response_values(regressor, X, response_method=response_method)
+
+
+def test_get_response_values_unrecognized_estimator_error():
+    """Check error message when estimator is not a classifier, outlier
+    detector, or regressor."""
+    from sklearn.cluster import KMeans
+
+    X = np.random.RandomState(0).randn(10, 2)
+    estimator = KMeans(n_clusters=2, random_state=0, n_init=1).fit(X)
+    err_msg = (
+        "KMeans should either be a classifier.*"
+        "Got an estimator that is not a classifier, an outlier detector, "
+        "or a regressor."
+    )
+    with pytest.raises(ValueError, match=err_msg):
+        _get_response_values(estimator, X, response_method="predict_proba")
 
 
 @pytest.mark.parametrize("return_response_method_used", [True, False])
