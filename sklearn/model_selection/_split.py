@@ -2946,8 +2946,9 @@ def train_test_split(
 
         train, test = next(cv.split(X=arrays[0], y=stratify))
 
-    xp, _, device = get_namespace_and_device(arrays[0])
-    train, test = move_to(train, test, xp=xp, device=device)
+    xp, is_array_api, device = get_namespace_and_device(arrays[0])
+    if is_array_api:
+        train, test = move_to(train, test, xp=xp, device=device)
 
     return list(
         chain.from_iterable(

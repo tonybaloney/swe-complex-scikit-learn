@@ -1407,6 +1407,35 @@ def test_array_api_train_test_split(
         _convert_to_numpy(X_test_xp, xp=xp),
         X_test_np,
     )
+    assert_allclose(
+        _convert_to_numpy(y_train_xp, xp=xp),
+        y_train_np,
+    )
+    assert_allclose(
+        _convert_to_numpy(y_test_xp, xp=xp),
+        y_test_np,
+    )
+
+
+@pytest.mark.parametrize("array_namespace, device", yield_namespace_device_dtype_combinations())
+def test_array_api_shuffle_split_indices(array_namespace, device):
+    xp = _array_api_for_tests(array_namespace, device)
+
+    X_np = np.arange(100).reshape((10, 10))
+    X_xp = xp.asarray(X_np, device=device)
+
+    splits_np = list(ShuffleSplit(n_splits=3, random_state=0).split(X_np))
+
+    with config_context(array_api_dispatch=True):
+        splits_xp = list(ShuffleSplit(n_splits=3, random_state=0).split(X_xp))
+
+    for (train_np, test_np), (train_xp, test_xp) in zip(splits_np, splits_xp):
+        assert get_namespace(train_xp)[0] == get_namespace(X_xp)[0]
+        assert get_namespace(test_xp)[0] == get_namespace(X_xp)[0]
+        assert array_api_device(train_xp) == array_api_device(X_xp)
+        assert array_api_device(test_xp) == array_api_device(X_xp)
+        assert_allclose(_convert_to_numpy(train_xp, xp=xp), train_np)
+        assert_allclose(_convert_to_numpy(test_xp, xp=xp), test_np)
 
 
 @pytest.mark.parametrize("coo_container", COO_CONTAINERS)
