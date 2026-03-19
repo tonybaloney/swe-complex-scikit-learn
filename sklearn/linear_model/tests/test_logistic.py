@@ -563,6 +563,31 @@ def test_logistic_cv_multinomial_score(scoring, multiclass_agg_list):
         )
 
 
+def test_logistic_cv_neg_log_loss_rare_class():
+    """Test LogisticRegressionCV with neg_log_loss when a class is rare.
+
+    Non-regression test for:
+    https://github.com/scikit-learn/scikit-learn/issues/32828
+
+    When a class is so rare that it can be absent from some CV folds,
+    the neg_log_loss scorer should still work because `labels` is passed
+    to `log_loss`.
+    """
+    X, y = load_iris(return_X_y=True)
+
+    # Keep only 2 samples of class 2 so that some CV folds will not contain it
+    mask = y != 2
+    X_rare = X[y == 2][:2]
+    y_rare = y[y == 2][:2]
+    X = np.vstack([X[mask], X_rare])
+    y = np.hstack([y[mask], y_rare])
+
+    model = LogisticRegressionCV(scoring="neg_log_loss", cv=5, random_state=42)
+    # This should not raise a ValueError about different number of classes
+    model.fit(X, y)
+    assert set(model.classes_) == {0, 1, 2}
+
+
 def test_multinomial_logistic_regression_string_inputs():
     """Test internally encode labels"""
     n_samples, n_features, n_classes = 50, 5, 3
