@@ -859,6 +859,12 @@ def test_sgd_proba(klass):
     p = clf.predict_proba([[-1, -1]])
     assert_array_almost_equal(np.log(p), lp)
 
+    clf.coef_[:] = -1000
+    clf.intercept_[:] = -1000
+    p = clf.predict_proba([[1, 1]])
+    assert np.isfinite(p).all()
+    assert_almost_equal(p.sum(), 1)
+
     # Modified Huber multiclass probability estimates; requires a separate
     # test because the hard zero/one probabilities may destroy the
     # ordering present in decision_function output.

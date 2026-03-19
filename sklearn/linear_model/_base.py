@@ -405,7 +405,8 @@ class LinearClassifierMixin(ClassifierMixin):
             return np.vstack([1 - prob, prob]).T
         else:
             # OvR normalization, like LibLinear's predict_probability
-            prob /= prob.sum(axis=1).reshape((prob.shape[0], -1))
+            prob_sum = prob.sum(axis=1).reshape((prob.shape[0], -1))
+            np.divide(prob, prob_sum, out=prob, where=prob_sum != 0)
             return prob
 
 
