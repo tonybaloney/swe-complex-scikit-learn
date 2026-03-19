@@ -9,8 +9,10 @@ from sklearn.datasets import make_regression
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import Ridge
 from sklearn.model_selection import (
+    GroupKFold,
     KFold,
     ShuffleSplit,
+    StratifiedGroupKFold,
     StratifiedKFold,
     cross_val_score,
     train_test_split,
@@ -752,3 +754,120 @@ def test_target_encoder_raises_cv_overlap(global_random_seed):
     msg = "Validation indices from `cv` must cover each sample index exactly once"
     with pytest.raises(ValueError, match=msg):
         encoder.fit_transform(X, y)
+
+
+@pytest.mark.parametrize("target_type", ["continuous", "binary"])
+def test_target_encoder_cv_attribute(target_type):
+    """Test that cv_ attribute is exposed after fit_transform."""
+    rng = np.random.RandomState(0)
+    X = np.array([[0] * 30 + [1] * 30 + [2] * 30], dtype=np.int64).T
+
+    if target_type == "continuous":
+        y = rng.uniform(size=90)
+        expected_cv_type = KFold
+    else:
+        y = rng.randint(0, 2, size=90)
+        expected_cv_type = StratifiedKFold
+
+    # cv_ should not be present before fit_transform
+    enc = TargetEncoder(cv=3, random_state=0)
+    assert not hasattr(enc, "cv_")
+
+    enc.fit_transform(X, y)
+    assert hasattr(enc, "cv_")
+    assert isinstance(enc.cv_, expected_cv_type)
+    assert enc.cv_.n_splits == 3
+
+    # cv_ should not be set by fit (only fit_transform uses CV)
+    enc2 = TargetEncoder(cv=3, random_state=0)
+    enc2.fit(X, y)
+    assert not hasattr(enc2, "cv_")
+
+
+def test_target_encoder_cv_attribute_with_cv_object():
+    """Test that cv_ is the resolved CV object when a splitter is passed."""
+    rng = np.random.RandomState(0)
+    X = np.array([[0] * 30 + [1] * 30 + [2] * 30], dtype=np.int64).T
+    y = rng.uniform(size=90)
+
+    cv = KFold(n_splits=4, shuffle=True, random_state=42)
+    enc = TargetEncoder(cv=cv, random_state=0)
+    enc.fit_transform(X, y)
+
+    assert enc.cv_ is cv
+
+
+def test_target_encoder_groups_routing():
+    """Test that groups can be routed to the internal CV splitter without
+    enabling metadata routing."""
+    rng = np.random.RandomState(42)
+    n_samples = 90
+    X = np.array([[0] * 30 + [1] * 30 + [2] * 30], dtype=np.int64).T
+    y = rng.uniform(size=n_samples)
+    groups = np.array([0] * 30 + [1] * 30 + [2] * 30)
+
+    enc = TargetEncoder(cv=GroupKFold(n_splits=3), random_state=0)
+    X_trans = enc.fit_transform(X, y, groups=groups)
+    assert X_trans.shape == (n_samples, 1)
+    assert hasattr(enc, "cv_")
+    assert isinstance(enc.cv_, GroupKFold)
+
+
+def test_target_encoder_groups_routing_stratified():
+    """Test that groups can be routed to StratifiedGroupKFold."""
+    rng = np.random.RandomState(42)
+    n_samples = 90
+    X = np.array([[0] * 30 + [1] * 30 + [2] * 30], dtype=np.int64).T
+    y = np.array([0] * 45 + [1] * 45)
+    groups = np.array([i // 3 for i in range(n_samples)])
+
+    enc = TargetEncoder(cv=StratifiedGroupKFold(n_splits=3), random_state=0)
+    X_trans = enc.fit_transform(X, y, groups=groups)
+    assert X_trans.shape == (n_samples, 1)
+
+
+def test_target_encoder_groups_not_passed_raises_for_group_cv():
+    """Test that GroupKFold raises when groups is not passed."""
+    rng = np.random.RandomState(0)
+    X = np.array([[0] * 30 + [1] * 30 + [2] * 30], dtype=np.int64).T
+    y = rng.uniform(size=90)
+
+    enc = TargetEncoder(cv=GroupKFold(n_splits=3), random_state=0)
+    with pytest.raises(ValueError, match="The 'groups' parameter should not be None"):
+        enc.fit_transform(X, y)
+
+
+def test_target_encoder_groups_produces_correct_encoding():
+    """Test that groups routing produces correct encoding values by comparing
+    against a manually computed reference."""
+    rng = np.random.RandomState(0)
+    n_samples = 90
+    X_int = np.array([[0] * 30 + [1] * 30 + [2] * 30], dtype=np.int64).T
+    y = rng.uniform(low=-10, high=20, size=n_samples)
+    groups = np.array([0] * 30 + [1] * 30 + [2] * 30)
+
+    cv = GroupKFold(n_splits=3)
+    enc = TargetEncoder(cv=cv, smooth=5.0, random_state=0)
+    X_trans = enc.fit_transform(X_int, y, groups=groups)
+
+    # Manually compute expected encoding
+    expected = np.empty_like(X_int, dtype=np.float64)
+    for train_idx, test_idx in cv.split(X_int, y, groups=groups):
+        X_, y_ = X_int[train_idx, 0], y[train_idx]
+        cur_encodings = _encode_target(X_, y_, 3, 5.0)
+        expected[test_idx, 0] = cur_encodings[X_int[test_idx, 0]]
+
+    assert_allclose(X_trans, expected)
+
+
+def test_target_encoder_no_groups_no_routing_error():
+    """Test that passing extra params (other than groups) without routing
+    raises an error."""
+    rng = np.random.RandomState(0)
+    X = np.array([[0] * 30 + [1] * 30], dtype=np.int64).T
+    y = rng.uniform(size=60)
+
+    enc = TargetEncoder(cv=3, random_state=0)
+    msg = "Passing extra keyword arguments to"
+    with pytest.raises(ValueError, match=msg):
+        enc.fit_transform(X, y, sample_weight=np.ones(60))

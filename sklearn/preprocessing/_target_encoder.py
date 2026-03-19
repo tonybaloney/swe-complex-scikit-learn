@@ -11,7 +11,7 @@ from sklearn.preprocessing._target_encoder_fast import (
     _fit_encoding_fast,
     _fit_encoding_fast_auto_smooth,
 )
-from sklearn.utils import Bunch, indexable
+from sklearn.utils import Bunch
 from sklearn.utils._metadata_requests import (
     MetadataRouter,
     MethodMapping,
@@ -173,6 +173,13 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         If `target_type_` is 'binary' or 'multiclass', holds the label for each class,
         otherwise `None`.
 
+    cv_ : cross-validation splitter
+        The resolved cross-validation splitting strategy used during the
+        internal :term:`cross fitting` in :meth:`fit_transform`. Only available
+        after calling :meth:`fit_transform`.
+
+        .. versionadded:: 1.9
+
     See Also
     --------
     OrdinalEncoder : Performs an ordinal (integer) encoding of the categorical features.
@@ -321,7 +328,7 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         )
         from sklearn.model_selection._split import check_cv
 
-        _raise_for_params(params, self, "fit_transform")
+        _raise_for_params(params, self, "fit_transform", allow=["groups"])
 
         X_ordinal, X_known_mask, y_encoded, n_categories = self._fit_encodings_all(X, y)
 
@@ -332,13 +339,14 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
             shuffle=self.shuffle,
             random_state=self.random_state,
         )
+        self.cv_ = cv
 
         if _routing_enabled():
-            if params["groups"] is not None:
-                X, y, params["groups"] = indexable(X, y, params["groups"])
             routed_params = process_routing(self, "fit_transform", **params)
         else:
-            routed_params = Bunch(splitter=Bunch(split={}))
+            routed_params = Bunch(
+                splitter=Bunch(split={"groups": params.pop("groups", None)})
+            )
 
         # The internal cross-fitting is only well-defined when each sample index
         # appears in exactly one validation fold. Skip the validation check for
