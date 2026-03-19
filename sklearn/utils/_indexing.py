@@ -668,9 +668,7 @@ def resample(
                 replace=True,
             )
         else:
-            indices = np.arange(n_samples)
-            random_state.shuffle(indices)
-            indices = indices[:max_n_samples]
+            indices = random_state.permutation(n_samples)[:max_n_samples]
     else:
         # Code adapted from StratifiedShuffleSplit()
         y = check_array(stratify, ensure_2d=False, dtype=None)

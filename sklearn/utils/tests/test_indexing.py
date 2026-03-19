@@ -677,6 +677,28 @@ def test_shuffle_on_ndim_equals_three():
     assert set(to_tuple(A)) == S
 
 
+@skip_if_array_api_compat_not_configured
+@pytest.mark.parametrize(
+    "array_namespace, device_, dtype_name",
+    yield_namespace_device_dtype_combinations(),
+    ids=_get_namespace_device_dtype_ids,
+)
+def test_array_api_shuffle(array_namespace, device_, dtype_name):
+    xp = _array_api_for_tests(array_namespace, device_)
+
+    X_np = np.arange(30).reshape(10, 3).astype(dtype_name)
+    X_expected = shuffle(X_np, random_state=0)
+
+    X_xp = xp.asarray(X_np, device=device_)
+
+    with sklearn.config_context(array_api_dispatch=True):
+        X_shuffled = shuffle(X_xp, random_state=0)
+        assert device(X_shuffled) == device(X_xp)
+
+    assert X_shuffled.dtype == X_xp.dtype
+    assert_allclose(_convert_to_numpy(X_shuffled, xp=xp), X_expected)
+
+
 @pytest.mark.parametrize("csc_container", CSC_CONTAINERS)
 def test_shuffle_dont_convert_to_array(csc_container):
     # Check that shuffle does not try to convert to numpy arrays with float
