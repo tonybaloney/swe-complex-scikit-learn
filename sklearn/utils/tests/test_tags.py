@@ -8,12 +8,17 @@ from sklearn.base import (
     ClassifierMixin,
     RegressorMixin,
     TransformerMixin,
+    is_classifier,
+    is_clusterer,
+    is_outlier_detector,
+    is_regressor,
 )
 from sklearn.pipeline import Pipeline
 from sklearn.utils import (
     Tags,
     get_tags,
 )
+from sklearn.utils._tags import TargetTags
 from sklearn.utils.estimator_checks import (
     check_estimator_tags_renamed,
     check_valid_tag_types,
@@ -110,6 +115,7 @@ def test_tags_no_sklearn_tags_concrete_implementation():
         my_pipeline.fit(X, y).predict(X)
 
     # 2nd case, the estimator doesn't implement `__sklearn_tags__` at all.
+    # In this case, `get_tags` returns default tags instead of raising.
     class MyEstimator2:
         def __init__(self, *, param=1):
             self.param = param
@@ -121,9 +127,8 @@ def test_tags_no_sklearn_tags_concrete_implementation():
         def predict(self, X):
             return np.full(shape=X.shape[0], fill_value=self.param)
 
-    my_pipeline = Pipeline([("estimator", MyEstimator2(param=1))])
-    with pytest.raises(AttributeError, match="The following error was raised"):
-        my_pipeline.fit(X, y).predict(X)
+    tags = get_tags(MyEstimator2())
+    assert tags == Tags(estimator_type=None, target_tags=TargetTags(required=False))
 
     # check that we still raise an error if it is not an AttributeError or related to
     # __sklearn_tags__
@@ -140,3 +145,27 @@ def test_tags_no_sklearn_tags_concrete_implementation():
         estimator = MyEstimator3(param=1, error_type=error_type)
         with pytest.raises(error_type):
             get_tags(estimator)
+
+
+def test_is_regressor_classifier_on_non_base_estimator():
+    """Non-regression test for:
+    https://github.com/scikit-learn/scikit-learn/issues/32565
+
+    `is_regressor`, `is_classifier`, `is_clusterer`, and `is_outlier_detector`
+    should return False for estimators that don't inherit from `BaseEstimator`,
+    instead of raising an `AttributeError`.
+    """
+
+    class MyEstimator:
+        def fit(self, X, y=None):
+            self.is_fitted_ = True
+            return self
+
+        def predict(self, X):
+            ...
+
+    est = MyEstimator()
+    assert not is_regressor(est)
+    assert not is_classifier(est)
+    assert not is_clusterer(est)
+    assert not is_outlier_detector(est)

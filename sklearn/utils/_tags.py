@@ -275,20 +275,31 @@ def get_tags(estimator) -> Tags:
         tags = estimator.__sklearn_tags__()
     except AttributeError as exc:
         if "object has no attribute '__sklearn_tags__'" in str(exc):
-            # Happens when `__sklearn_tags__` is implemented by calling
-            # `super().__sklearn_tags__()` but there is no `__sklearn_tags__`
-            # method in the base class. Typically happens when only inheriting
-            # from Mixins.
-
-            raise AttributeError(
-                f"The following error was raised: {exc}. It seems that "
-                "there are no classes that implement `__sklearn_tags__` "
-                "in the MRO and/or all classes in the MRO call "
-                "`super().__sklearn_tags__()`. Make sure to inherit from "
-                "`BaseEstimator` which implements `__sklearn_tags__` (or "
-                "alternatively define `__sklearn_tags__` but we don't recommend "
-                "this approach). Note that `BaseEstimator` needs to be on the "
-                "right side of other Mixins in the inheritance order."
+            has_tags_in_class = any(
+                "__sklearn_tags__" in klass.__dict__
+                for klass in type(estimator).__mro__
+            )
+            if has_tags_in_class:
+                # Happens when `__sklearn_tags__` is implemented by calling
+                # `super().__sklearn_tags__()` but there is no
+                # `__sklearn_tags__` method in the base class. Typically
+                # happens when only inheriting from Mixins.
+                raise AttributeError(
+                    f"The following error was raised: {exc}. It seems that "
+                    "there are no classes that implement `__sklearn_tags__` "
+                    "in the MRO and/or all classes in the MRO call "
+                    "`super().__sklearn_tags__()`. Make sure to inherit from "
+                    "`BaseEstimator` which implements `__sklearn_tags__` (or "
+                    "alternatively define `__sklearn_tags__` but we don't "
+                    "recommend this approach). Note that `BaseEstimator` "
+                    "needs to be on the right side of other Mixins in the "
+                    "inheritance order."
+                )
+            # The estimator does not implement `__sklearn_tags__` at all.
+            # Return default tags.
+            return Tags(
+                estimator_type=None,
+                target_tags=TargetTags(required=False),
             )
         else:
             raise
