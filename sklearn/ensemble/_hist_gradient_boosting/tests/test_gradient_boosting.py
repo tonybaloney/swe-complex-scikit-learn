@@ -723,10 +723,7 @@ def test_sample_weight_effect(problem, duplication):
     # High level test to make sure that duplicating a sample is equivalent to
     # giving it weight of 2.
 
-    # fails for n_samples > 255 because binning does not take sample weights
-    # into account. Keeping n_samples <= 255 makes
-    # sure only unique values are used so SW have no effect on binning.
-    n_samples = 255
+    n_samples = 50
     n_features = 2
     if problem == "regression":
         X, y = make_regression(

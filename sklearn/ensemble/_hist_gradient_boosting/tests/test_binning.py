@@ -262,6 +262,21 @@ def test_subsample():
         )
 
 
+def test_bin_mapper_sample_weight_equivalence():
+    rng = np.random.RandomState(42)
+    X = rng.normal(size=(50, 2)).astype(X_DTYPE)
+    sample_weight = rng.randint(0, 10, size=X.shape[0])
+    X_resampled = np.repeat(X, sample_weight, axis=0)
+
+    weighted_mapper = _BinMapper(n_bins=256).fit(X, sample_weight=sample_weight)
+    resampled_mapper = _BinMapper(n_bins=256).fit(X_resampled)
+
+    for weighted_thresholds, resampled_thresholds in zip(
+        weighted_mapper.bin_thresholds_, resampled_mapper.bin_thresholds_
+    ):
+        assert_allclose(weighted_thresholds, resampled_thresholds)
+
+
 @pytest.mark.parametrize(
     "n_bins, n_bins_non_missing, X_trans_expected",
     [
