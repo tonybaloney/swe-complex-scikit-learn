@@ -487,3 +487,97 @@ def test_categorical_parameters(is_categorical, known_categories, match):
     )
     with pytest.raises(ValueError, match=match):
         bin_mapper.fit(X)
+
+
+def test_find_binning_thresholds_with_sample_weight():
+    """Test that weighted binning produces thresholds consistent with resampling."""
+    rng = np.random.RandomState(42)
+    n_samples = 200
+    col_data = rng.normal(size=n_samples).astype(X_DTYPE)
+    sample_weight = rng.randint(1, 10, size=n_samples).astype(np.float64)
+
+    weighted_thresholds = _find_binning_thresholds(
+        col_data, max_bins=255, sample_weight=sample_weight
+    )
+    col_data_resampled = np.repeat(col_data, sample_weight.astype(int))
+    resampled_thresholds = _find_binning_thresholds(
+        col_data_resampled, max_bins=255
+    )
+
+    assert weighted_thresholds.shape == resampled_thresholds.shape
+    assert_allclose(weighted_thresholds, resampled_thresholds, rtol=0.5)
+
+
+def test_find_binning_thresholds_with_sample_weight_few_distinct():
+    """Test weighted binning when number of distinct values <= max_bins."""
+    col_data = np.array([1.0, 2.0, 3.0, 4.0, 5.0], dtype=X_DTYPE)
+    sample_weight = np.array([10.0, 1.0, 1.0, 1.0, 10.0])
+
+    # Weights shouldn't affect midpoints when distinct values <= max_bins
+    weighted = _find_binning_thresholds(
+        col_data, max_bins=10, sample_weight=sample_weight
+    )
+    unweighted = _find_binning_thresholds(col_data, max_bins=10)
+    assert_allclose(weighted, unweighted)
+
+
+def test_find_binning_thresholds_with_sample_weight_and_nans():
+    """Test that NaN values and their weights are properly excluded."""
+    col_data = np.array([1.0, np.nan, 3.0, np.nan, 5.0], dtype=X_DTYPE)
+    sample_weight = np.array([1.0, 100.0, 1.0, 100.0, 1.0])
+
+    thresholds = _find_binning_thresholds(
+        col_data, max_bins=10, sample_weight=sample_weight
+    )
+    thresholds_no_nan = _find_binning_thresholds(
+        np.array([1.0, 3.0, 5.0], dtype=X_DTYPE),
+        max_bins=10,
+        sample_weight=np.array([1.0, 1.0, 1.0]),
+    )
+    assert_allclose(thresholds, thresholds_no_nan)
+
+
+def test_bin_mapper_sample_weight():
+    """Test _BinMapper with sample_weight and backward compatibility."""
+    rng = np.random.RandomState(42)
+    n_samples = 50
+    n_features = 2
+
+    X = rng.normal(size=(n_samples, n_features)).astype(X_DTYPE)
+    sample_weight = rng.randint(1, 10, size=n_samples).astype(np.float64)
+    X_resampled = np.repeat(X, sample_weight.astype(int), axis=0)
+
+    mapper_weighted = _BinMapper(n_bins=256).fit(X, sample_weight=sample_weight)
+    mapper_resampled = _BinMapper(n_bins=256).fit(X_resampled)
+
+    # Same number of thresholds per feature
+    assert_array_equal(
+        mapper_weighted.n_bins_non_missing_, mapper_resampled.n_bins_non_missing_
+    )
+
+    # Passing sample_weight=None should be identical to omitting it
+    mapper_a = _BinMapper(n_bins=256, random_state=42).fit(DATA)
+    mapper_b = _BinMapper(n_bins=256, random_state=42).fit(
+        DATA, sample_weight=None
+    )
+    assert_array_equal(mapper_a.n_bins_non_missing_, mapper_b.n_bins_non_missing_)
+    assert_allclose(mapper_a.bin_thresholds_[0], mapper_b.bin_thresholds_[0])
+    assert_allclose(mapper_a.bin_thresholds_[1], mapper_b.bin_thresholds_[1])
+
+
+def test_bin_mapper_subsample_with_sample_weight():
+    """Test that subsampling correctly subsamples weights too."""
+    rng = np.random.RandomState(42)
+    n_samples = 500_000  # larger than default subsample of 2e5
+    X = rng.normal(size=(n_samples, 1)).astype(X_DTYPE)
+    sample_weight = rng.randint(1, 10, size=n_samples).astype(np.float64)
+
+    # When subsampling is triggered, weighted mapper should still produce
+    # valid thresholds (same number of bins as unweighted)
+    mapper_weighted = _BinMapper(n_bins=256, random_state=42).fit(
+        X, sample_weight=sample_weight
+    )
+    mapper_no_weight = _BinMapper(n_bins=256, random_state=42).fit(X)
+    assert_array_equal(
+        mapper_weighted.n_bins_non_missing_, mapper_no_weight.n_bins_non_missing_
+    )

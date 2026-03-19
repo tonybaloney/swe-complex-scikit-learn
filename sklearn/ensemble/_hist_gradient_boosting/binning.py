@@ -23,10 +23,11 @@ from sklearn.ensemble._hist_gradient_boosting.common import (
 from sklearn.utils import check_array, check_random_state
 from sklearn.utils._openmp_helpers import _openmp_effective_n_threads
 from sklearn.utils.parallel import Parallel, delayed
+from sklearn.utils.stats import _weighted_percentile
 from sklearn.utils.validation import check_is_fitted
 
 
-def _find_binning_thresholds(col_data, max_bins):
+def _find_binning_thresholds(col_data, max_bins, sample_weight=None):
     """Extract quantiles from a continuous feature.
 
     Missing values are ignored for finding the thresholds.
@@ -40,6 +41,9 @@ def _find_binning_thresholds(col_data, max_bins):
         given feature the number of unique values is less than ``max_bins``,
         then those unique values will be used to compute the bin thresholds,
         instead of the quantiles
+    sample_weight : array-like of shape (n_samples,) or None, default=None
+        Weights associated with each sample. If ``None``, each sample is given
+        unit weight.
 
     Return
     ------
@@ -52,9 +56,8 @@ def _find_binning_thresholds(col_data, max_bins):
     missing_mask = np.isnan(col_data)
     if missing_mask.any():
         col_data = col_data[~missing_mask]
-    # The data will be sorted anyway in np.unique and again in percentile, so we do it
-    # here. Sorting also returns a contiguous array.
-    col_data = np.sort(col_data)
+        if sample_weight is not None:
+            sample_weight = sample_weight[~missing_mask]
     distinct_values = np.unique(col_data).astype(X_DTYPE)
     if len(distinct_values) <= max_bins:
         midpoints = distinct_values[:-1] + distinct_values[1:]
@@ -66,9 +69,16 @@ def _find_binning_thresholds(col_data, max_bins):
         # work on a fixed-size subsample of the full data.
         percentiles = np.linspace(0, 100, num=max_bins + 1)
         percentiles = percentiles[1:-1]
-        midpoints = np.percentile(col_data, percentiles, method="midpoint").astype(
-            X_DTYPE
-        )
+        if sample_weight is not None:
+            midpoints = _weighted_percentile(
+                col_data, sample_weight, percentile_rank=percentiles
+            ).astype(X_DTYPE)
+        else:
+            # Pre-sort for np.percentile since it sorts internally anyway.
+            col_data = np.sort(col_data)
+            midpoints = np.percentile(
+                col_data, percentiles, method="midpoint"
+            ).astype(X_DTYPE)
         assert midpoints.shape[0] == max_bins - 1
 
     # We avoid having +inf thresholds: +inf thresholds are only allowed in
@@ -175,7 +185,7 @@ class _BinMapper(TransformerMixin, BaseEstimator):
         self.random_state = random_state
         self.n_threads = n_threads
 
-    def fit(self, X, y=None):
+    def fit(self, X, y=None, sample_weight=None):
         """Fit data X by computing the binning thresholds.
 
         The last bin is reserved for missing values, whether missing values
@@ -187,6 +197,9 @@ class _BinMapper(TransformerMixin, BaseEstimator):
             The data to bin.
         y: None
             Ignored.
+        sample_weight : array-like of shape (n_samples,) or None, default=None
+            Weights associated with each sample. If ``None``, each sample is
+            given unit weight.
 
         Returns
         -------
@@ -207,6 +220,8 @@ class _BinMapper(TransformerMixin, BaseEstimator):
         if self.subsample is not None and X.shape[0] > self.subsample:
             subset = rng.choice(X.shape[0], self.subsample, replace=False)
             X = X.take(subset, axis=0)
+            if sample_weight is not None:
+                sample_weight = sample_weight.take(subset)
 
         if self.is_categorical is None:
             self.is_categorical_ = np.zeros(X.shape[1], dtype=np.uint8)
@@ -238,7 +253,7 @@ class _BinMapper(TransformerMixin, BaseEstimator):
         n_bins_non_missing = [None] * n_features
 
         non_cat_thresholds = Parallel(n_jobs=self.n_threads, backend="threading")(
-            delayed(_find_binning_thresholds)(X[:, f_idx], max_bins)
+            delayed(_find_binning_thresholds)(X[:, f_idx], max_bins, sample_weight)
             for f_idx in range(n_features)
             if not self.is_categorical_[f_idx]
         )
