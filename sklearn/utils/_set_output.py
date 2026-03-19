@@ -95,13 +95,16 @@ class ContainerAdapterProtocol(Protocol):
             Container with new names.
         """
 
-    def hstack(self, Xs):
+    def hstack(self, Xs, *, feature_names=None):
         """Stack containers horizontally (column-wise).
 
         Parameters
         ----------
         Xs : list of containers
             List of containers to stack.
+
+        feature_names : array-like of str or None, default=None
+            Column names to apply to the stacked container.
 
         Returns
         -------
@@ -147,9 +150,12 @@ class PandasAdapter:
         X.columns = columns
         return X
 
-    def hstack(self, Xs):
+    def hstack(self, Xs, *, feature_names=None):
         pd = check_library_installed("pandas")
-        return pd.concat(Xs, axis=1)
+        output = pd.concat(Xs, axis=1)
+        if feature_names is not None:
+            output.columns = feature_names
+        return output
 
 
 class PolarsAdapter:
@@ -178,9 +184,16 @@ class PolarsAdapter:
         X.columns = columns
         return X
 
-    def hstack(self, Xs):
+    def hstack(self, Xs, *, feature_names=None):
         pl = check_library_installed("polars")
-        return pl.concat(Xs, how="horizontal")
+        output = pl.concat(Xs, how="horizontal")
+        if feature_names is not None:
+            output.columns = (
+                feature_names.tolist()
+                if isinstance(feature_names, np.ndarray)
+                else feature_names
+            )
+        return output
 
 
 class ContainerAdaptersManager:

@@ -1851,7 +1851,7 @@ def test_pipeline_set_output_integration():
 
 
 def test_feature_union_set_output():
-    """Test feature union with set_output API."""
+    """Test feature union with pandas output from set_output API."""
     pd = pytest.importorskip("pandas")
 
     X, _ = load_iris(as_frame=True, return_X_y=True)
@@ -1864,6 +1864,24 @@ def test_feature_union_set_output():
     assert isinstance(X_trans, pd.DataFrame)
     assert_array_equal(X_trans.columns, union.get_feature_names_out())
     assert_array_equal(X_trans.index, X_test.index)
+
+
+def test_feature_union_set_output_polars_renames_before_hstack():
+    """Check FeatureUnion uses verbose feature names with polars output."""
+    pl = pytest.importorskip("polars")
+
+    X = np.array([[1, 2], [3, 4], [5, 6]])
+    union = FeatureUnion(
+        [("scaler1", StandardScaler()), ("scaler2", StandardScaler())]
+    ).set_output(transform="polars")
+
+    X_trans = union.fit_transform(X)
+
+    assert isinstance(X_trans, pl.DataFrame)
+    assert_array_equal(
+        X_trans.columns,
+        ["scaler1__x0", "scaler1__x1", "scaler2__x0", "scaler2__x1"],
+    )
 
 
 def test_feature_union_getitem():
