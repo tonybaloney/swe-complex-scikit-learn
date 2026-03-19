@@ -116,6 +116,14 @@ class NoEstimator:
         return None
 
 
+class NoTagsEstimator:
+    def fit(self, X=None, y=None):
+        return self
+
+    def predict(self, X=None):
+        return None
+
+
 class VargEstimator(BaseEstimator):
     """scikit-learn estimators shouldn't have vargs."""
 
@@ -235,6 +243,12 @@ def test_clone_class_rather_than_instance():
     msg = "You should provide an instance of scikit-learn estimator"
     with pytest.raises(TypeError, match=msg):
         clone(MyEstimator)
+
+
+def test_is_regressor_warns_on_missing_sklearn_tags():
+    msg = "The following error was raised"
+    with pytest.warns(DeprecationWarning, match=msg):
+        assert is_regressor(NoTagsEstimator()) is False
 
 
 def test_conditional_attrs_not_in_dir():

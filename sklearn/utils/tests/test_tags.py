@@ -83,10 +83,8 @@ def test_tags_no_sklearn_tags_concrete_implementation():
     """Non-regression test for:
     https://github.com/scikit-learn/scikit-learn/issues/30479
 
-    Either the estimator doesn't implement `__sklearn_tags` or there is no class
-    implementing `__sklearn_tags__` without calling `super().__sklearn_tags__()` in
-    its mro. Thus, we raise an error and request to inherit from
-    `BaseEstimator` that implements `__sklearn_tags__`.
+    Estimators inheriting only from mixins still raise, while plain objects without
+    `__sklearn_tags__` fall back to default tags with a deprecation warning.
     """
 
     X = np.array([[1, 2], [2, 3], [3, 4]])
@@ -122,7 +120,7 @@ def test_tags_no_sklearn_tags_concrete_implementation():
             return np.full(shape=X.shape[0], fill_value=self.param)
 
     my_pipeline = Pipeline([("estimator", MyEstimator2(param=1))])
-    with pytest.raises(AttributeError, match="The following error was raised"):
+    with pytest.warns(DeprecationWarning, match="The following error was raised"):
         my_pipeline.fit(X, y).predict(X)
 
     # check that we still raise an error if it is not an AttributeError or related to
