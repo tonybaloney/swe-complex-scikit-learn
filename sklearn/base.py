@@ -1239,7 +1239,7 @@ def is_regressor(estimator):
     >>> is_regressor(kmeans)
     False
     """
-    return get_tags(estimator).estimator_type == "regressor"
+    return getattr(estimator, "_estimator_type", None) == "regressor"
 
 
 def is_clusterer(estimator):

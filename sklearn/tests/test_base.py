@@ -317,6 +317,18 @@ def test_is_regressor(estimator, expected_result):
     assert is_regressor(estimator) == expected_result
 
 
+class _PredictOnlyEstimator:
+    def fit(self, X, y=None):
+        return self
+
+    def predict(self, X):
+        return X
+
+
+def test_is_regressor_with_non_estimator():
+    assert not is_regressor(_PredictOnlyEstimator())
+
+
 @pytest.mark.parametrize(
     "estimator, expected_result",
     [
