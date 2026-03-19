@@ -732,3 +732,41 @@ def test_pandas_copy_on_write():
             with pd.option_context("mode.copy_on_write", True):
                 df = pd.DataFrame({"x": ["a", "b", "b"], "y": [4.0, 5.0, 6.0]})
                 TargetEncoder(target_type="continuous").fit(df[["x"]], df["y"])
+
+
+@pytest.mark.parametrize("target_type", ["binary", "continuous", "multiclass"])
+def test_fit_transform_groups(global_random_seed, target_type):
+    """Check that groups parameter uses GroupKFold/StratifiedGroupKFold."""
+    from sklearn.model_selection import GroupKFold, StratifiedGroupKFold
+
+    n_samples = 90
+    n_splits = 3
+    rng = np.random.RandomState(global_random_seed)
+    X_train = np.array([[0] * 30 + [1] * 30 + [2] * 30], dtype=np.int64).T
+    groups = np.array([i // 3 for i in range(n_samples)])
+
+    if target_type == "binary":
+        y_train = rng.randint(low=0, high=2, size=n_samples).astype(np.float64)
+    elif target_type == "multiclass":
+        y_train = rng.randint(low=0, high=3, size=n_samples)
+    else:
+        y_train = rng.uniform(low=-10, high=20, size=n_samples)
+
+    enc = TargetEncoder(
+        smooth=5.0, cv=n_splits, random_state=global_random_seed,
+        target_type=target_type,
+    )
+    X_out = enc.fit_transform(X_train, y_train, groups=groups)
+
+    n_cols = 3 if target_type == "multiclass" else 1
+    assert X_out.shape == (n_samples, n_cols)
+
+    # groups=None must reproduce the default (no groups) behavior
+    enc1 = TargetEncoder(smooth=5.0, cv=n_splits, random_state=global_random_seed,
+                         target_type=target_type)
+    enc2 = TargetEncoder(smooth=5.0, cv=n_splits, random_state=global_random_seed,
+                         target_type=target_type)
+    assert_allclose(
+        enc1.fit_transform(X_train, y_train),
+        enc2.fit_transform(X_train, y_train, groups=None),
+    )

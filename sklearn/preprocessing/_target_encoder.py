@@ -243,7 +243,7 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         return self
 
     @_fit_context(prefer_skip_nested_validation=True)
-    def fit_transform(self, X, y):
+    def fit_transform(self, X, y, groups=None):
         """Fit :class:`TargetEncoder` and transform `X` with the target encoding.
 
         This method uses a :term:`cross fitting` scheme to prevent target leakage
@@ -263,6 +263,15 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         y : array-like of shape (n_samples,)
             The target data used to encode the categories.
 
+        groups : array-like of shape (n_samples,), default=None
+            Group labels for the samples. When provided, `GroupKFold` or
+            `StratifiedGroupKFold` is used for the :term:`cross fitting` scheme
+            instead of `KFold` or `StratifiedKFold`, respectively. This ensures
+            that samples belonging to the same group are not split across
+            different folds, which is useful for longitudinal or clustered data.
+
+            .. versionadded:: 1.7
+
         Returns
         -------
         X_trans : ndarray of shape (n_samples, n_features) or \
@@ -270,7 +279,9 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
             Transformed input.
         """
         from sklearn.model_selection import (  # avoid circular import
+            GroupKFold,
             KFold,
+            StratifiedGroupKFold,
             StratifiedKFold,
         )
 
@@ -280,11 +291,10 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         # overlapping validation folds, otherwise the fit_transform output will
         # not be well-specified.
         if self.target_type_ == "continuous":
-            cv = KFold(self.cv, shuffle=self.shuffle, random_state=self.random_state)
+            cv_cls = GroupKFold if groups is not None else KFold
         else:
-            cv = StratifiedKFold(
-                self.cv, shuffle=self.shuffle, random_state=self.random_state
-            )
+            cv_cls = StratifiedGroupKFold if groups is not None else StratifiedKFold
+        cv = cv_cls(self.cv, shuffle=self.shuffle, random_state=self.random_state)
 
         # If 'multiclass' multiply axis=1 by num classes else keep shape the same
         if self.target_type_ == "multiclass":
@@ -295,7 +305,7 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         else:
             X_out = np.empty_like(X_ordinal, dtype=np.float64)
 
-        for train_idx, test_idx in cv.split(X, y):
+        for train_idx, test_idx in cv.split(X, y, groups=groups):
             X_train, y_train = X_ordinal[train_idx, :], y_encoded[train_idx]
             y_train_mean = np.mean(y_train, axis=0)
 
