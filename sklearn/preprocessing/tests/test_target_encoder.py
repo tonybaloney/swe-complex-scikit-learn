@@ -752,3 +752,141 @@ def test_target_encoder_raises_cv_overlap(global_random_seed):
     msg = "Validation indices from `cv` must cover each sample index exactly once"
     with pytest.raises(ValueError, match=msg):
         encoder.fit_transform(X, y)
+
+
+@pytest.mark.parametrize("target_type", ["binary", "continuous"])
+@pytest.mark.parametrize("cv", [5, None])
+def test_target_encoder_groups_auto_selects_group_kfold(target_type, cv):
+    """Check that passing groups with int/None cv auto-selects group-aware splitter."""
+    from sklearn.model_selection import GroupKFold, StratifiedGroupKFold
+
+    rng = np.random.RandomState(42)
+    n_samples = 100
+    X = rng.randint(0, 5, size=(n_samples, 2))
+    groups = np.repeat(np.arange(10), 10)
+    y = (
+        rng.randint(0, 2, size=n_samples)
+        if target_type == "binary"
+        else rng.uniform(size=n_samples)
+    )
+
+    encoder = TargetEncoder(cv=cv, target_type=target_type, random_state=0)
+    encoder.fit_transform(X, y, groups=groups)
+
+    expected_cls = GroupKFold if target_type == "continuous" else StratifiedGroupKFold
+    assert isinstance(encoder.cv_, expected_cls)
+    assert encoder.cv_.n_splits == 5
+
+
+def test_target_encoder_groups_with_explicit_cv_splitter():
+    """Check that groups is routed to an explicit GroupKFold cv splitter."""
+    from sklearn.model_selection import GroupKFold
+
+    rng = np.random.RandomState(42)
+    n_samples = 100
+    X = rng.randint(0, 5, size=(n_samples, 2))
+    y = rng.uniform(size=n_samples)
+    groups = np.repeat(np.arange(10), 10)
+
+    cv = GroupKFold(n_splits=5)
+    encoder = TargetEncoder(cv=cv, target_type="continuous")
+    X_trans = encoder.fit_transform(X, y, groups=groups)
+
+    assert X_trans.shape == (n_samples, 2)
+    assert isinstance(encoder.cv_, GroupKFold)
+
+
+def test_target_encoder_cv_attribute():
+    """Check that cv_ attribute is exposed after fit_transform."""
+    rng = np.random.RandomState(42)
+    n_samples = 50
+    X = rng.randint(0, 3, size=(n_samples, 1))
+    y = rng.uniform(size=n_samples)
+
+    # cv_ should be set after fit_transform
+    encoder = TargetEncoder(cv=3, target_type="continuous", random_state=0)
+    encoder.fit_transform(X, y)
+    assert hasattr(encoder, "cv_")
+    assert isinstance(encoder.cv_, KFold)
+    assert encoder.cv_.n_splits == 3
+
+    # cv_ should not be set after fit (only fit_transform uses CV)
+    encoder2 = TargetEncoder(cv=3, target_type="continuous", random_state=0)
+    encoder2.fit(X, y)
+    assert not hasattr(encoder2, "cv_")
+
+
+@pytest.mark.parametrize("target_type", ["binary", "continuous"])
+def test_target_encoder_groups_no_leakage(target_type):
+    """Check that groups are respected: no group appears in both train and test folds."""
+    rng = np.random.RandomState(42)
+    n_groups = 20
+    samples_per_group = 10
+    n_samples = n_groups * samples_per_group
+    X = rng.randint(0, 5, size=(n_samples, 1))
+    groups = np.repeat(np.arange(n_groups), samples_per_group)
+    y = (
+        rng.randint(0, 2, size=n_samples)
+        if target_type == "binary"
+        else rng.uniform(size=n_samples)
+    )
+
+    encoder = TargetEncoder(cv=5, target_type=target_type, random_state=0)
+    encoder.fit_transform(X, y, groups=groups)
+
+    for train_idx, test_idx in encoder.cv_.split(X, y, groups=groups):
+        train_groups = set(groups[train_idx])
+        test_groups = set(groups[test_idx])
+        assert train_groups.isdisjoint(test_groups), (
+            "Groups should not overlap between train and test folds"
+        )
+
+
+def test_target_encoder_groups_without_routing():
+    """Check that groups works without metadata routing enabled."""
+    import sklearn
+
+    rng = np.random.RandomState(42)
+    n_samples = 100
+    X = rng.randint(0, 5, size=(n_samples, 2))
+    y = rng.uniform(size=n_samples)
+    groups = np.repeat(np.arange(10), 10)
+
+    with sklearn.config_context(enable_metadata_routing=False):
+        encoder = TargetEncoder(cv=5, target_type="continuous", random_state=0)
+        X_trans = encoder.fit_transform(X, y, groups=groups)
+        assert X_trans.shape == (n_samples, 2)
+
+
+def test_target_encoder_groups_with_routing_and_explicit_splitter():
+    """Check groups routing with metadata routing enabled and explicit GroupKFold."""
+    import sklearn
+    from sklearn.model_selection import GroupKFold
+
+    rng = np.random.RandomState(42)
+    n_samples = 100
+    X = rng.randint(0, 5, size=(n_samples, 2))
+    y = rng.uniform(size=n_samples)
+    groups = np.repeat(np.arange(10), 10)
+
+    with sklearn.config_context(enable_metadata_routing=True):
+        cv = GroupKFold(n_splits=5).set_split_request(groups=True)
+        encoder = TargetEncoder(cv=cv, target_type="continuous")
+        X_trans = encoder.fit_transform(X, y, groups=groups)
+        assert X_trans.shape == (n_samples, 2)
+        assert isinstance(encoder.cv_, GroupKFold)
+
+
+def test_target_encoder_no_groups_raises_without_routing():
+    """Check that non-groups params raises error without routing enabled."""
+    import sklearn
+
+    rng = np.random.RandomState(42)
+    X = rng.randint(0, 5, size=(50, 1))
+    y = rng.uniform(size=50)
+
+    with sklearn.config_context(enable_metadata_routing=False):
+        encoder = TargetEncoder(cv=5, target_type="continuous")
+        msg = "Passing extra keyword arguments.*is only supported if"
+        with pytest.raises(ValueError, match=msg):
+            encoder.fit_transform(X, y, some_other_param=np.ones(50))

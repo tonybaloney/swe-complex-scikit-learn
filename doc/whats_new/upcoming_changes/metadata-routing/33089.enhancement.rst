@@ -1,5 +1,8 @@
-- :class:`~preprocessing.TargetEncoder` now routes `groups` to the :term:`CV splitter`
-  internally used for :term:`cross fitting` in its
-  :meth:`~preprocessing.TargetEncoder.fit_transform`.
+- :class:`~preprocessing.TargetEncoder` now routes ``groups`` to the
+  :term:`CV splitter` internally used for :term:`cross fitting` in its
+  :meth:`~preprocessing.TargetEncoder.fit_transform`. When ``cv`` is an integer
+  or ``None``, passing ``groups`` automatically selects :class:`GroupKFold` or
+  :class:`StratifiedGroupKFold`. The resolved splitter is exposed as the
+  ``cv_`` attribute.
   By :user:`Samruddhi Baviskar <samruddhibaviskar11>` and
   :user:`Stefanie Senger <StefanieSenger>`.

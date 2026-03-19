@@ -1,7 +1,7 @@
 # Authors: The scikit-learn developers
 # SPDX-License-Identifier: BSD-3-Clause
 
-from numbers import Real
+from numbers import Integral, Real
 
 import numpy as np
 
@@ -116,7 +116,10 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         - an iterable yielding (train, test) splits as arrays of indices.
 
         For integer/None inputs, if `target_type` is `"continuous"`, :class:`KFold` is
-        used, otherwise :class:`StratifiedKFold` is used.
+        used, otherwise :class:`StratifiedKFold` is used. When `groups` is passed to
+        :meth:`fit_transform` with integer/None `cv`, group-aware splitters are
+        selected instead: :class:`GroupKFold` for continuous targets and
+        :class:`StratifiedGroupKFold` for classification targets.
 
         Refer :ref:`User Guide <cross_validation>` for more information on
         cross-validation strategies.
@@ -172,6 +175,13 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
     classes_ : ndarray or None
         If `target_type_` is 'binary' or 'multiclass', holds the label for each class,
         otherwise `None`.
+
+    cv_ : cross-validation splitter
+        The cross-validation splitter instance used during the internal
+        :term:`cross fitting` in :meth:`fit_transform`. Only available after
+        :meth:`fit_transform` has been called.
+
+        .. versionadded:: 1.9
 
     See Also
     --------
@@ -293,18 +303,18 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         **params : dict
             Parameters to route to the internal CV object.
 
-            Can only be used in conjunction with a cross-validation generator as CV
-            object.
+            ``groups`` (array-like of shape ``(n_samples,)``) can be passed to
+            use group-aware cross-validation. When ``cv`` is an integer or
+            ``None``, passing ``groups`` automatically selects
+            :class:`GroupKFold` or :class:`StratifiedGroupKFold` as the
+            internal splitter. When ``cv`` is a cross-validation generator that
+            accepts ``groups`` (e.g. :class:`GroupKFold`), ``groups`` is routed
+            to it.
 
-            For instance, `groups` (array-like of shape `(n_samples,)`) can be routed to
-            a CV splitter that accepts `groups`, such as :class:`GroupKFold` or
-            :class:`StratifiedGroupKFold`.
+            Other parameters are routed to the ``cv`` splitter when
+            :ref:`metadata routing <metadata_routing>` is enabled.
 
             .. versionadded:: 1.9
-                Only available if `enable_metadata_routing=True`, which can be
-                set by using ``sklearn.set_config(enable_metadata_routing=True)``.
-                See :ref:`Metadata Routing User Guide <metadata_routing>` for
-                more details.
 
         Returns
         -------
@@ -319,26 +329,29 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
             StratifiedGroupKFold,
             StratifiedKFold,
         )
-        from sklearn.model_selection._split import check_cv
 
-        _raise_for_params(params, self, "fit_transform")
+        _raise_for_params(params, self, "fit_transform", allow=["groups"])
 
         X_ordinal, X_known_mask, y_encoded, n_categories = self._fit_encodings_all(X, y)
 
-        cv = check_cv(
-            self.cv,
-            y,
-            classifier=self.target_type_ != "continuous",
-            shuffle=self.shuffle,
-            random_state=self.random_state,
-        )
+        groups = params.get("groups")
+        has_groups = groups is not None
+        cv, _auto_group_cv = self._resolve_cv(y, has_groups)
+        self.cv_ = cv
 
-        if _routing_enabled():
-            if params["groups"] is not None:
+        # Route groups (and any other metadata) to the CV splitter.
+        # Auto-created group splitters bypass the routing machinery because
+        # they are not user-provided and thus have no routing config.
+        if _routing_enabled() and not _auto_group_cv:
+            if has_groups:
                 X, y, params["groups"] = indexable(X, y, params["groups"])
             routed_params = process_routing(self, "fit_transform", **params)
         else:
-            routed_params = Bunch(splitter=Bunch(split={}))
+            split_params = {}
+            if has_groups:
+                X, y, groups = indexable(X, y, groups)
+                split_params["groups"] = groups
+            routed_params = Bunch(splitter=Bunch(split=split_params))
 
         # The internal cross-fitting is only well-defined when each sample index
         # appears in exactly one validation fold. Skip the validation check for
@@ -437,6 +450,39 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
             self.target_mean_,
         )
         return X_out
+
+    def _resolve_cv(self, y, has_groups):
+        """Resolve the cross-validation splitter for fit_transform.
+
+        Returns (cv, auto_group_cv) where auto_group_cv is True when a
+        group-aware splitter was automatically selected.
+        """
+        # avoid circular imports
+        from sklearn.model_selection import GroupKFold, StratifiedGroupKFold
+        from sklearn.model_selection._split import check_cv
+
+        _cv_is_default = self.cv is None or isinstance(self.cv, Integral)
+
+        if _cv_is_default and has_groups:
+            n_splits = 5 if self.cv is None else self.cv
+            splitter_cls = (
+                GroupKFold
+                if self.target_type_ == "continuous"
+                else StratifiedGroupKFold
+            )
+            return splitter_cls(
+                n_splits=n_splits,
+                shuffle=self.shuffle,
+                random_state=self.random_state,
+            ), True
+
+        return check_cv(
+            self.cv,
+            y,
+            classifier=self.target_type_ != "continuous",
+            shuffle=self.shuffle,
+            random_state=self.random_state,
+        ), False
 
     def _fit_encodings_all(self, X, y):
         """Fit a target encoding with all the data."""
