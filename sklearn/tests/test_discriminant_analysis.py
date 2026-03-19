@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from scipy import linalg
 
+from sklearn import config_context
 from sklearn.cluster import KMeans
 from sklearn.covariance import LedoitWolf, ShrunkCovariance, ledoit_wolf
 from sklearn.datasets import make_blobs
@@ -15,13 +16,21 @@ from sklearn.discriminant_analysis import (
 from sklearn.model_selection import ShuffleSplit, cross_val_score
 from sklearn.preprocessing import StandardScaler
 from sklearn.utils import check_random_state
+from sklearn.utils._array_api import (
+    _convert_to_numpy,
+    _get_namespace_device_dtype_ids,
+    device,
+    yield_namespace_device_dtype_combinations,
+)
 from sklearn.utils._testing import (
     _convert_container,
     assert_allclose,
     assert_almost_equal,
     assert_array_almost_equal,
     assert_array_equal,
+    skip_if_array_api_compat_not_configured,
 )
+from sklearn.utils.estimator_checks import _array_api_for_tests
 
 # Data is just 6 separable points in the plane
 X = np.array([[-2, -1], [-1, -1], [-1, -2], [1, 1], [1, 2], [2, 1]], dtype="f")
@@ -126,6 +135,43 @@ def test_lda_predict():
     )
     with pytest.raises(ValueError):
         clf.fit(X, y)
+
+
+@skip_if_array_api_compat_not_configured
+@pytest.mark.parametrize(
+    "array_namespace, device_, dtype_name",
+    yield_namespace_device_dtype_combinations(),
+    ids=_get_namespace_device_dtype_ids,
+)
+def test_lda_predict_proba_array_api(array_namespace, device_, dtype_name):
+    xp = _array_api_for_tests(array_namespace, device_)
+    X_np, y_np = make_blobs(
+        n_samples=60,
+        centers=3,
+        n_features=4,
+        cluster_std=0.7,
+        random_state=0,
+    )
+    X_np = X_np.astype(dtype_name)
+
+    lda_np = LinearDiscriminantAnalysis(solver="svd").fit(X_np, y_np)
+    proba_np = lda_np.predict_proba(X_np)
+    log_proba_np = lda_np.predict_log_proba(X_np)
+
+    X_xp = xp.asarray(X_np, device=device_)
+    y_xp = xp.asarray(y_np, device=device_)
+
+    with config_context(array_api_dispatch=True):
+        lda_xp = LinearDiscriminantAnalysis(solver="svd").fit(X_xp, y_xp)
+        proba_xp = lda_xp.predict_proba(X_xp)
+        log_proba_xp = lda_xp.predict_log_proba(X_xp)
+
+    assert device(proba_xp) == device(X_xp)
+    assert device(log_proba_xp) == device(X_xp)
+    assert proba_xp.dtype == X_xp.dtype
+    assert log_proba_xp.dtype == X_xp.dtype
+    assert_allclose(_convert_to_numpy(proba_xp, xp=xp), proba_np)
+    assert_allclose(_convert_to_numpy(log_proba_xp, xp=xp), log_proba_np)
 
 
 @pytest.mark.parametrize("n_classes", [2, 3])

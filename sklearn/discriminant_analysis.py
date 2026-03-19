@@ -778,7 +778,7 @@ class LinearDiscriminantAnalysis(
             proba = _expit(decision, xp)
             return xp.stack([1 - proba, proba], axis=1)
         else:
-            return softmax(decision)
+            return softmax(decision, copy=False)
 
     def predict_log_proba(self, X):
         """Estimate log probability.
@@ -797,7 +797,7 @@ class LinearDiscriminantAnalysis(
         prediction = self.predict_proba(X)
 
         smallest_normal = xp.finfo(prediction.dtype).smallest_normal
-        prediction[prediction == 0.0] += smallest_normal
+        prediction = xp.maximum(prediction, smallest_normal)
         return xp.log(prediction)
 
     def decision_function(self, X):
