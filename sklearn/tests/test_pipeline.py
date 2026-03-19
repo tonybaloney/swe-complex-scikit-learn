@@ -1866,6 +1866,31 @@ def test_feature_union_set_output():
     assert_array_equal(X_trans.index, X_test.index)
 
 
+def test_feature_union_set_output_polars():
+    """Test FeatureUnion with polars output and duplicate column names.
+
+    Non-regression test for:
+    https://github.com/scikit-learn/scikit-learn/issues/32853
+    """
+    pl = pytest.importorskip("polars")
+
+    X = np.array([[1, 2], [3, 4], [5, 6]])
+    # Two scalers produce columns with the same names; polars requires unique
+    # column names during horizontal concatenation.
+    union = FeatureUnion([("scaler1", StandardScaler()), ("scaler2", StandardScaler())])
+    union.set_output(transform="polars")
+
+    # fit_transform path
+    X_trans = union.fit_transform(X)
+    assert isinstance(X_trans, pl.DataFrame)
+    assert_array_equal(X_trans.columns, union.get_feature_names_out())
+
+    # transform path
+    X_trans = union.transform(X)
+    assert isinstance(X_trans, pl.DataFrame)
+    assert_array_equal(X_trans.columns, union.get_feature_names_out())
+
+
 def test_feature_union_getitem():
     """Check FeatureUnion.__getitem__ returns expected results."""
     scalar = StandardScaler()

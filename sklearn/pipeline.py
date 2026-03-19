@@ -1995,6 +1995,23 @@ class FeatureUnion(TransformerMixin, _BaseComposition):
 
         adapter = _get_container_adapter("transform", self)
         if adapter and all(adapter.is_supported_container(X) for X in Xs):
+            # Rename columns before stacking to ensure uniqueness. This is
+            # necessary for containers like polars that do not support
+            # duplicate column names during horizontal concatenation.
+            try:
+                names = self.get_feature_names_out()
+            except AttributeError:
+                pass
+            else:
+                start = 0
+                Xs_renamed = []
+                for X in Xs:
+                    n_cols = X.shape[1]
+                    Xs_renamed.append(
+                        adapter.rename_columns(X, names[start : start + n_cols])
+                    )
+                    start += n_cols
+                Xs = Xs_renamed
             return adapter.hstack(Xs)
 
         if any(sparse.issparse(f) for f in Xs):
