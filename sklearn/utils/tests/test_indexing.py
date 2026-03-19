@@ -153,6 +153,13 @@ def test_determine_key_type_array_api(array_namespace, device_, dtype_name):
         slice(1, 2),
         [True, False, True, True],
         np.asarray([False, False, False, False]),
+        pytest.param(
+            [1.0, 3.0],
+            marks=pytest.mark.xfail(
+                reason="Python lists of floats are not valid integer indexers."
+            ),
+        ),
+        np.array([1.0, 3.0]),
     ),
 )
 @pytest.mark.parametrize("axis", [0, 1])
@@ -165,8 +172,12 @@ def test_safe_indexing_array_api_support(
     expected_result = _safe_indexing(array_to_index_np, indexing_key, axis=axis)
     array_to_index_xp = move_to(array_to_index_np, xp=xp, device=device_)
 
+    indexing_key_xp = indexing_key
+    if isinstance(indexing_key, np.ndarray):
+        indexing_key_xp = move_to(indexing_key, xp=xp, device=device_)
+
     with sklearn.config_context(array_api_dispatch=True):
-        indexed_array_xp = _safe_indexing(array_to_index_xp, indexing_key, axis=axis)
+        indexed_array_xp = _safe_indexing(array_to_index_xp, indexing_key_xp, axis=axis)
         assert device(indexed_array_xp) == device(array_to_index_xp)
         assert indexed_array_xp.dtype == array_to_index_xp.dtype
 

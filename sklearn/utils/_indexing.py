@@ -48,8 +48,8 @@ def _array_indexing(array, key, key_dtype, axis):
             key = xp.asarray(key, device=device_)
 
         if hasattr(key, "dtype"):
-            if xp.isdtype(key.dtype, "integral"):
-                return xp.take(array, key, axis=axis)
+            if key_dtype == "int":
+                return xp.take(array, xp.astype(key, xp.intp), axis=axis)
             elif xp.isdtype(key.dtype, "bool"):
                 # Array API does not support boolean indexing for n-dim arrays
                 # yet hence the need to turn to equivalent integer indexing.
