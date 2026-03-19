@@ -844,3 +844,30 @@ def test_linear_regression_sample_weight_consistency(
     assert_allclose(reg1.coef_, reg2.coef_, rtol=1e-6)
     if fit_intercept:
         assert_allclose(reg1.intercept_, reg2.intercept_)
+
+
+def test_predict_proba_lr_no_nan_with_large_negative_decision_function():
+    """Test that _predict_proba_lr does not produce NaN when decision function
+    values are very large negative numbers for all classes.
+
+    Non-regression test for:
+    https://github.com/scikit-learn/scikit-learn/issues/33168
+    """
+    from sklearn.linear_model import SGDClassifier
+
+    # Train a simple model then set artificially large coefficients
+    X = np.array([[1, 2], [3, 4], [5, 6]])
+    y = np.array([0, 1, 2])
+    clf = SGDClassifier(loss="log_loss", random_state=0)
+    clf.fit(X, y)
+
+    # Set very large negative intercepts so all decision values are large
+    # negative, causing expit to return ~0 for all classes.
+    clf.intercept_ = np.array([-10000.0, -10000.0, -10000.0])
+    clf.coef_ = np.zeros_like(clf.coef_)
+
+    proba = clf.predict_proba(X)
+    assert not np.any(np.isnan(proba)), "predict_proba returned NaN values"
+    assert_allclose(proba.sum(axis=1), 1.0)
+    # When all decision values are equally extreme, expect uniform probabilities
+    assert_allclose(proba, 1.0 / 3.0)

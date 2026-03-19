@@ -405,7 +405,13 @@ class LinearClassifierMixin(ClassifierMixin):
             return np.vstack([1 - prob, prob]).T
         else:
             # OvR normalization, like LibLinear's predict_probability
-            prob /= prob.sum(axis=1).reshape((prob.shape[0], -1))
+            normalizer = prob.sum(axis=1).reshape((prob.shape[0], -1))
+            # If all probabilities are zero (e.g. due to very large negative
+            # decision values), assign uniform probabilities.
+            zero_mask = normalizer == 0.0
+            normalizer[zero_mask] = 1.0
+            prob /= normalizer
+            prob[zero_mask.ravel()] = 1.0 / prob.shape[1]
             return prob
 
 
