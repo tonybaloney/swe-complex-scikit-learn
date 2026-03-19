@@ -8,8 +8,10 @@ from numpy.testing import assert_allclose, assert_array_equal
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import Ridge
 from sklearn.model_selection import (
+    GroupKFold,
     KFold,
     ShuffleSplit,
+    StratifiedGroupKFold,
     StratifiedKFold,
     cross_val_score,
     train_test_split,
@@ -732,3 +734,87 @@ def test_pandas_copy_on_write():
             with pd.option_context("mode.copy_on_write", True):
                 df = pd.DataFrame({"x": ["a", "b", "b"], "y": [4.0, 5.0, 6.0]})
                 TargetEncoder(target_type="continuous").fit(df[["x"]], df["y"])
+
+
+@pytest.mark.parametrize("target_type", ["binary", "continuous"])
+@pytest.mark.parametrize("smooth", [5.0, "auto"])
+def test_fit_transform_groups_continuous_and_binary(
+    global_random_seed, target_type, smooth
+):
+    """Check that groups parameter uses GroupKFold/StratifiedGroupKFold."""
+    n_categories = 3
+    n_samples = 90
+    X_train = np.array([[0] * 20 + [1] * 30 + [2] * 40], dtype=np.int64).T
+    groups = np.array([i // 3 for i in range(n_samples)])
+
+    rng = np.random.RandomState(global_random_seed)
+    n_splits = 3
+
+    if target_type == "binary":
+        y_train = rng.randint(low=0, high=2, size=n_samples).astype(np.float64)
+        cv = StratifiedGroupKFold(
+            n_splits=n_splits, shuffle=True, random_state=global_random_seed
+        )
+    else:
+        y_train = rng.uniform(low=-10, high=20, size=n_samples)
+        cv = GroupKFold(
+            n_splits=n_splits, shuffle=True, random_state=global_random_seed
+        )
+
+    # Manually compute expected encodings using the group-aware CV
+    expected_X_fit_transform = np.empty_like(X_train, dtype=np.float64)
+    for train_idx, test_idx in cv.split(X_train, y_train, groups):
+        X_, y_ = X_train[train_idx, 0], y_train[train_idx]
+        cur_encodings = _encode_target(X_, y_, n_categories, smooth)
+        expected_X_fit_transform[test_idx, 0] = cur_encodings[X_train[test_idx, 0]]
+
+    target_encoder = TargetEncoder(
+        smooth=smooth,
+        cv=n_splits,
+        random_state=global_random_seed,
+    )
+    X_fit_transform = target_encoder.fit_transform(X_train, y_train, groups=groups)
+    assert_allclose(X_fit_transform, expected_X_fit_transform)
+
+    # Verify that groups ensure same group members stay in the same fold
+    for train_idx, test_idx in cv.split(X_train, y_train, groups):
+        train_groups = set(groups[train_idx])
+        test_groups = set(groups[test_idx])
+        assert train_groups.isdisjoint(test_groups)
+
+
+def test_fit_transform_groups_multiclass(global_random_seed):
+    """Check that groups parameter works with multiclass targets."""
+    rng = np.random.RandomState(global_random_seed)
+    n_samples = 90
+    n_classes = 3
+    n_splits = 3
+
+    X_train = np.array(rng.randint(low=0, high=3, size=n_samples)).reshape(-1, 1)
+    y_train = np.array(rng.randint(low=0, high=n_classes, size=n_samples))
+    groups = np.array([i // 3 for i in range(n_samples)])
+
+    target_encoder = TargetEncoder(
+        smooth=5.0,
+        cv=n_splits,
+        random_state=global_random_seed,
+    )
+
+    # Should run without error and produce output with correct shape
+    X_fit_transform = target_encoder.fit_transform(X_train, y_train, groups=groups)
+    assert X_fit_transform.shape == (n_samples, n_classes)
+
+
+def test_fit_transform_groups_none_is_default():
+    """Check that groups=None gives the same result as not passing groups."""
+    rng = np.random.RandomState(42)
+    n_samples = 90
+    X = np.array([[0] * 30 + [1] * 30 + [2] * 30], dtype=np.int64).T
+    y = rng.uniform(size=n_samples)
+
+    enc1 = TargetEncoder(cv=3, random_state=42)
+    enc2 = TargetEncoder(cv=3, random_state=42)
+
+    X_trans1 = enc1.fit_transform(X, y)
+    X_trans2 = enc2.fit_transform(X, y, groups=None)
+    assert_allclose(X_trans1, X_trans2)
