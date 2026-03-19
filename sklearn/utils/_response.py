@@ -8,7 +8,7 @@ It allows to make uniform checks and validation.
 
 import numpy as np
 
-from sklearn.base import is_classifier
+from sklearn.base import is_classifier, is_regressor
 from sklearn.utils.multiclass import type_of_target
 from sklearn.utils.validation import _check_response_method, check_is_fitted
 
@@ -232,16 +232,23 @@ def _get_response_values(
     elif is_outlier_detector(estimator):
         prediction_method = _check_response_method(estimator, response_method)
         y_pred, pos_label = prediction_method(X), None
-    else:  # estimator is a regressor
+    elif is_regressor(estimator):
         if response_method != "predict":
             raise ValueError(
                 f"{estimator.__class__.__name__} should either be a classifier to be "
                 f"used with response_method={response_method} or the response_method "
-                "should be 'predict'. Got a regressor with response_method="
+                "should be 'predict'. Got response_method="
                 f"{response_method} instead."
             )
         prediction_method = estimator.predict
         y_pred, pos_label = prediction_method(X), None
+    else:
+        raise ValueError(
+            f"{estimator.__class__.__name__} should either be a classifier, an "
+            "outlier detector, or a regressor to be used with response_method="
+            f"{response_method}. Got an estimator that is not recognized as one of "
+            "those instead."
+        )
 
     if return_response_method_used:
         return y_pred, pos_label, prediction_method.__name__

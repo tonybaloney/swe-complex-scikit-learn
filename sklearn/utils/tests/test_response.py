@@ -1,9 +1,10 @@
+import re
 import warnings
 
 import numpy as np
 import pytest
 
-from sklearn.base import clone
+from sklearn.base import BaseEstimator, clone
 from sklearn.datasets import (
     load_iris,
     make_classification,
@@ -32,13 +33,36 @@ X_binary, y_binary = X[:100], y[:100]
     "response_method", ["decision_function", "predict_proba", "predict_log_proba"]
 )
 def test_get_response_values_regressor_error(response_method):
-    """Check the error message with regressor an not supported response
-    method."""
-    my_estimator = _MockEstimatorOnOffPrediction(response_methods=[response_method])
+    """Check the error message with regressor and unsupported response method."""
+    regressor = _MockEstimatorOnOffPrediction(response_methods=[response_method])
     X = "mocking_data", "mocking_target"
-    err_msg = f"{my_estimator.__class__.__name__} should either be a classifier"
-    with pytest.raises(ValueError, match=err_msg):
-        _get_response_values(my_estimator, X, response_method=response_method)
+    err_msg = (
+        f"{regressor.__class__.__name__} should either be a classifier to be used "
+        f"with response_method={response_method} or the response_method should be "
+        f"'predict'. Got response_method={response_method} instead."
+    )
+    with pytest.raises(ValueError, match=re.escape(err_msg)):
+        _get_response_values(regressor, X, response_method=response_method)
+
+
+class _UnrecognizedEstimator(BaseEstimator):
+    def fit(self, X, y=None):
+        return self
+
+
+@pytest.mark.parametrize(
+    "response_method", ["decision_function", "predict_proba", "predict_log_proba"]
+)
+def test_get_response_values_unrecognized_estimator_error(response_method):
+    """Check that unsupported estimators are not mislabeled as regressors."""
+    estimator = _UnrecognizedEstimator().fit(X, y)
+    err_msg = (
+        f"{estimator.__class__.__name__} should either be a classifier, an outlier "
+        f"detector, or a regressor to be used with response_method={response_method}. "
+        "Got an estimator that is not recognized as one of those instead."
+    )
+    with pytest.raises(ValueError, match=re.escape(err_msg)):
+        _get_response_values(estimator, X, response_method=response_method)
 
 
 @pytest.mark.parametrize("return_response_method_used", [True, False])
