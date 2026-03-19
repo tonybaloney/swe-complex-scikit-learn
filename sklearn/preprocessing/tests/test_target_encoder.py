@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
+from sklearn import config_context
 from sklearn.datasets import make_regression
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import Ridge
@@ -752,3 +753,26 @@ def test_target_encoder_raises_cv_overlap(global_random_seed):
     msg = "Validation indices from `cv` must cover each sample index exactly once"
     with pytest.raises(ValueError, match=msg):
         encoder.fit_transform(X, y)
+
+
+def test_target_encoder_cv_attribute():
+    X = np.array([["a"], ["a"], ["b"], ["b"]], dtype=object)
+    y = np.array([0, 1, 0, 1])
+
+    assert isinstance(TargetEncoder(shuffle=False).fit_transform(X, y), np.ndarray)
+    encoder = TargetEncoder(shuffle=False).fit(X, y)
+
+    with pytest.raises(AttributeError, match="cv_"):
+        encoder.cv_
+
+    encoder = TargetEncoder(shuffle=False)
+    encoder.fit_transform(X, y)
+
+    assert isinstance(encoder.cv_, StratifiedKFold)
+
+
+@config_context(enable_metadata_routing=True)
+def test_target_encoder_routes_groups_to_internal_splitter():
+    encoder = TargetEncoder(shuffle=False)
+
+    assert encoder.get_metadata_routing().splitter.router.split.requests == {"groups": True}

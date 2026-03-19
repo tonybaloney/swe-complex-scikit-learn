@@ -173,6 +173,11 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         If `target_type_` is 'binary' or 'multiclass', holds the label for each class,
         otherwise `None`.
 
+    cv_ : cross-validation splitter
+        The validated cross-validation splitter used during :meth:`fit_transform`.
+
+        .. versionadded:: 1.9
+
     See Also
     --------
     OrdinalEncoder : Performs an ordinal (integer) encoding of the categorical features.
@@ -325,7 +330,7 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
 
         X_ordinal, X_known_mask, y_encoded, n_categories = self._fit_encodings_all(X, y)
 
-        cv = check_cv(
+        self.cv_ = check_cv(
             self.cv,
             y,
             classifier=self.target_type_ != "continuous",
@@ -344,10 +349,10 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         # appears in exactly one validation fold. Skip the validation check for
         # known non-overlapping splitters in scikit-learn:
         if not isinstance(
-            cv, (GroupKFold, KFold, StratifiedKFold, StratifiedGroupKFold)
+            self.cv_, (GroupKFold, KFold, StratifiedKFold, StratifiedGroupKFold)
         ):
             seen_count = np.zeros(X.shape[0])
-            for _, test_idx in cv.split(X, y, **routed_params.splitter.split):
+            for _, test_idx in self.cv_.split(X, y, **routed_params.splitter.split):
                 seen_count[test_idx] += 1
             if not np.all(seen_count == 1):
                 raise ValueError(
@@ -365,7 +370,7 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         else:
             X_out = np.empty_like(X_ordinal, dtype=np.float64)
 
-        for train_idx, test_idx in cv.split(X, y, **routed_params.splitter.split):
+        for train_idx, test_idx in self.cv_.split(X, y, **routed_params.splitter.split):
             X_train, y_train = X_ordinal[train_idx, :], y_encoded[train_idx]
             y_train_mean = np.mean(y_train, axis=0)
 
@@ -631,13 +636,8 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
             routing information.
         """
 
-        router = MetadataRouter(owner=self)
-
-        router.add(
-            # This works, since none of {None, int, iterable} request any metadata
-            # and the machinery here would assign an empty MetadataRequest
-            # to it.
-            splitter=self.cv,
+        router = MetadataRouter(owner=self).add(
+            splitter=getattr(self, "cv_", self.cv),
             method_mapping=MethodMapping().add(caller="fit_transform", callee="split"),
         )
 
