@@ -1682,13 +1682,15 @@ class RobustScaler(OneToOneFeatureMixin, TransformerMixin, BaseEstimator):
         self : object
             Fitted scaler.
         """
+        xp, _ = get_namespace(X)
+
         # at fit, convert sparse matrices to csc for optimized computation of
         # the quantiles
         X = validate_data(
             self,
             X,
             accept_sparse="csc",
-            dtype=FLOAT_DTYPES,
+            dtype=supported_float_dtypes(xp),
             ensure_all_finite="allow-nan",
         )
 
@@ -1702,30 +1704,34 @@ class RobustScaler(OneToOneFeatureMixin, TransformerMixin, BaseEstimator):
                     "Cannot center sparse matrices: use `with_centering=False`"
                     " instead. See docstring for motivation and alternatives."
                 )
-            self.center_ = np.nanmedian(X, axis=0)
+            self.center_ = _array_api._nanmedian(X, axis=0, xp=xp)
         else:
             self.center_ = None
 
         if self.with_scaling:
-            quantiles = []
-            for feature_idx in range(X.shape[1]):
-                if sparse.issparse(X):
+            if sparse.issparse(X):
+                quantiles = []
+                for feature_idx in range(X.shape[1]):
                     column_nnz_data = X.data[
                         X.indptr[feature_idx] : X.indptr[feature_idx + 1]
                     ]
                     column_data = np.zeros(shape=X.shape[0], dtype=X.dtype)
                     column_data[: len(column_nnz_data)] = column_nnz_data
-                else:
-                    column_data = X[:, feature_idx]
+                    quantiles.append(
+                        np.nanpercentile(column_data, self.quantile_range)
+                    )
+                quantiles = np.transpose(quantiles)
+            else:
+                quantiles = _array_api._nanpercentile(
+                    X, self.quantile_range, axis=0, xp=xp
+                )
 
-                quantiles.append(np.nanpercentile(column_data, self.quantile_range))
-
-            quantiles = np.transpose(quantiles)
-
-            self.scale_ = quantiles[1] - quantiles[0]
+            self.scale_ = quantiles[1, :] - quantiles[0, :]
             self.scale_ = _handle_zeros_in_scale(self.scale_, copy=False)
             if self.unit_variance:
-                adjust = stats.norm.ppf(q_max / 100.0) - stats.norm.ppf(q_min / 100.0)
+                adjust = float(
+                    stats.norm.ppf(q_max / 100.0) - stats.norm.ppf(q_min / 100.0)
+                )
                 self.scale_ = self.scale_ / adjust
         else:
             self.scale_ = None
@@ -1746,12 +1752,13 @@ class RobustScaler(OneToOneFeatureMixin, TransformerMixin, BaseEstimator):
             Transformed array.
         """
         check_is_fitted(self)
+        xp, _ = get_namespace(X)
         X = validate_data(
             self,
             X,
             accept_sparse=("csr", "csc"),
             copy=self.copy,
-            dtype=FLOAT_DTYPES,
+            dtype=supported_float_dtypes(xp),
             force_writeable=True,
             reset=False,
             ensure_all_finite="allow-nan",
@@ -1781,11 +1788,12 @@ class RobustScaler(OneToOneFeatureMixin, TransformerMixin, BaseEstimator):
             Transformed array.
         """
         check_is_fitted(self)
+        xp, _ = get_namespace(X)
         X = check_array(
             X,
             accept_sparse=("csr", "csc"),
             copy=self.copy,
-            dtype=FLOAT_DTYPES,
+            dtype=supported_float_dtypes(xp),
             force_writeable=True,
             ensure_all_finite="allow-nan",
         )
@@ -1804,6 +1812,7 @@ class RobustScaler(OneToOneFeatureMixin, TransformerMixin, BaseEstimator):
         tags = super().__sklearn_tags__()
         tags.input_tags.sparse = not self.with_centering
         tags.input_tags.allow_nan = True
+        tags.array_api_support = True
         return tags
 
 

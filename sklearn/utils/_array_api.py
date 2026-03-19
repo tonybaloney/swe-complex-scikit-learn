@@ -886,6 +886,71 @@ def _nansum(X, axis=None, xp=None, keepdims=False, dtype=None):
     return xp.sum(masked_arr, axis=axis, keepdims=keepdims, dtype=dtype)
 
 
+def _nanmedian(X, axis=None, xp=None):
+    # TODO: refactor once nan-aware reductions are standardized:
+    # https://github.com/data-apis/array-api/issues/621
+    xp, _, device_ = get_namespace_and_device(X, xp=xp)
+    if _is_numpy_namespace(xp):
+        return xp.asarray(numpy.nanmedian(X, axis=axis))
+
+    return _nanpercentile(X, [50.0], axis=axis, xp=xp)[0, :]
+
+
+def _nanpercentile(X, percentiles, axis=0, xp=None):
+    # TODO: refactor once nan-aware reductions are standardized:
+    # https://github.com/data-apis/array-api/issues/621
+    xp, _, device_ = get_namespace_and_device(X, xp=xp)
+    if _is_numpy_namespace(xp):
+        return xp.asarray(numpy.nanpercentile(X, percentiles, axis=axis))
+
+    # Sort along axis; NaN values are placed at the end per Array API spec.
+    sorted_X = xp.sort(X, axis=axis)
+
+    nan_mask = xp.isnan(X)
+    not_nan_count = xp.sum(
+        xp.astype(xp.logical_not(nan_mask), xp.int64), axis=axis
+    )
+
+    all_nan = not_nan_count == 0
+    safe_counts = xp.where(
+        all_nan, xp.asarray(1, dtype=xp.int64, device=device_), not_nan_count
+    )
+
+    results = []
+    for p in percentiles:
+        # Fractional index using the "linear" interpolation method (numpy default)
+        p_frac = xp.asarray(p / 100.0, dtype=X.dtype, device=device_)
+        frac_idx = p_frac * xp.astype(safe_counts - 1, X.dtype)
+
+        lower = xp.astype(frac_idx, xp.int64)
+        upper = xp.where(lower + 1 < safe_counts, lower + 1, lower)
+        frac = frac_idx - xp.astype(lower, X.dtype)
+
+        # take_along_axis requires indices with same ndim as the input
+        lower_2d = xp.reshape(lower, (1, -1))
+        upper_2d = xp.reshape(upper, (1, -1))
+
+        lower_vals = xp.squeeze(
+            xp.take_along_axis(sorted_X, lower_2d, axis=axis), axis=axis
+        )
+        upper_vals = xp.squeeze(
+            xp.take_along_axis(sorted_X, upper_2d, axis=axis), axis=axis
+        )
+
+        result = lower_vals + frac * (upper_vals - lower_vals)
+
+        if xp.any(all_nan):
+            result = xp.where(
+                all_nan,
+                xp.asarray(xp.nan, dtype=X.dtype, device=device_),
+                result,
+            )
+
+        results.append(result)
+
+    return xp.stack(results)
+
+
 def _asarray_with_order(
     array, dtype=None, order=None, copy=None, *, xp=None, device=None
 ):
