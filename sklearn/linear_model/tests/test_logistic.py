@@ -1319,6 +1319,30 @@ def test_logreg_predict_proba_multinomial(global_random_seed):
     assert clf_wrong_loss > clf_multi_loss
 
 
+def test_predict_proba_lr_no_nan_with_large_negative_decision():
+    """Non-regression test for predict_proba returning NaN.
+
+    When all decision function values for a sample are large negative numbers,
+    expit returns 0 for every class. The OvR normalization in _predict_proba_lr
+    then divides 0/0, producing NaN. The fix replaces such rows with a uniform
+    distribution.
+    """
+    clf = LogisticRegression()
+    clf.classes_ = np.array([0, 1, 2])
+    clf.coef_ = np.array([[1, 0], [0, 1], [-1, -1]])
+    clf.intercept_ = np.array([0, 0, 0])
+
+    # Decision function values that are very large negative for all classes
+    # will cause expit to return 0 for every class.
+    X = np.array([[-1000, -1000], [0, 0]])
+    prob = clf._predict_proba_lr(X)
+
+    assert not np.any(np.isnan(prob)), "predict_proba should not return NaN"
+    assert_allclose(prob.sum(axis=1), 1.0)
+    # The problematic row should get uniform probabilities
+    assert_allclose(prob[0], 1.0 / 3)
+
+
 @pytest.mark.parametrize("max_iter", np.arange(1, 5))
 @pytest.mark.parametrize(
     "solver, message",
