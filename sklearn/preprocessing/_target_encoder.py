@@ -13,6 +13,7 @@ from sklearn.preprocessing._target_encoder_fast import (
 )
 from sklearn.utils._param_validation import Interval, StrOptions
 from sklearn.utils.multiclass import type_of_target
+from sklearn.utils.metadata_routing import UNCHANGED
 from sklearn.utils.validation import (
     _check_feature_names_in,
     _check_y,
@@ -97,7 +98,8 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
     cv : int, default=5
         Determines the number of folds in the :term:`cross fitting` strategy used in
         :meth:`fit_transform`. For classification targets, `StratifiedKFold` is used
-        and for continuous targets, `KFold` is used.
+        and for continuous targets, `KFold` is used. When `groups` is passed to
+        :meth:`fit_transform`, :class:`~sklearn.model_selection.GroupKFold` is used.
 
     shuffle : bool, default=True
         Whether to shuffle the data in :meth:`fit_transform` before splitting into
@@ -197,6 +199,8 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         "shuffle": ["boolean"],
         "random_state": ["random_state"],
     }
+    __metadata_request__fit = {"groups": UNCHANGED}
+    __metadata_request__fit_transform = {"groups": UNCHANGED}
 
     def __init__(
         self,
@@ -215,7 +219,7 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         self.random_state = random_state
 
     @_fit_context(prefer_skip_nested_validation=True)
-    def fit(self, X, y):
+    def fit(self, X, y, groups=None):
         """Fit the :class:`TargetEncoder` to X and y.
 
         It is discouraged to use this method because it can introduce data leakage.
@@ -234,6 +238,10 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         y : array-like of shape (n_samples,)
             The target data used to encode the categories.
 
+        groups : array-like of shape (n_samples,), default=None
+            Group labels for the samples. This parameter is ignored in :meth:`fit`
+            and only exists for API consistency with :meth:`fit_transform`.
+
         Returns
         -------
         self : object
@@ -243,7 +251,7 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         return self
 
     @_fit_context(prefer_skip_nested_validation=True)
-    def fit_transform(self, X, y):
+    def fit_transform(self, X, y, groups=None):
         """Fit :class:`TargetEncoder` and transform `X` with the target encoding.
 
         This method uses a :term:`cross fitting` scheme to prevent target leakage
@@ -263,6 +271,10 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         y : array-like of shape (n_samples,)
             The target data used to encode the categories.
 
+        groups : array-like of shape (n_samples,), default=None
+            Group labels for the samples. When provided, the internal cross-fitting
+            uses :class:`~sklearn.model_selection.GroupKFold`.
+
         Returns
         -------
         X_trans : ndarray of shape (n_samples, n_features) or \
@@ -270,6 +282,7 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
             Transformed input.
         """
         from sklearn.model_selection import (  # avoid circular import
+            GroupKFold,
             KFold,
             StratifiedKFold,
         )
@@ -279,7 +292,9 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         # The cv splitter is voluntarily restricted to *KFold to enforce non
         # overlapping validation folds, otherwise the fit_transform output will
         # not be well-specified.
-        if self.target_type_ == "continuous":
+        if groups is not None:
+            cv = GroupKFold(self.cv)
+        elif self.target_type_ == "continuous":
             cv = KFold(self.cv, shuffle=self.shuffle, random_state=self.random_state)
         else:
             cv = StratifiedKFold(
@@ -295,7 +310,7 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         else:
             X_out = np.empty_like(X_ordinal, dtype=np.float64)
 
-        for train_idx, test_idx in cv.split(X, y):
+        for train_idx, test_idx in cv.split(X, y, groups=groups):
             X_train, y_train = X_ordinal[train_idx, :], y_encoded[train_idx]
             y_train_mean = np.mean(y_train, axis=0)
 

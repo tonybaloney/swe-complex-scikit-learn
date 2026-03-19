@@ -5,9 +5,11 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
+from sklearn import config_context
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import Ridge
 from sklearn.model_selection import (
+    GroupKFold,
     KFold,
     ShuffleSplit,
     StratifiedKFold,
@@ -325,6 +327,33 @@ def test_errors(y, msg):
     enc = TargetEncoder()
     with pytest.raises(ValueError, match=msg):
         enc.fit_transform(X, y)
+
+
+def test_fit_transform_groups():
+    X = np.array([[0], [0], [1], [1], [2], [2]])
+    y = np.array([1.0, 2.0, 10.0, 12.0, 20.0, 22.0])
+    groups = np.array([0, 0, 1, 1, 2, 2])
+
+    cv = GroupKFold(n_splits=3)
+    expected = np.empty_like(X, dtype=np.float64)
+    for train_idx, test_idx in cv.split(X, y, groups=groups):
+        current_encoding = _encode_target(X[train_idx, 0], y[train_idx], 3, 0.0)
+        expected[test_idx, 0] = current_encoding[X[test_idx, 0]]
+
+    enc = TargetEncoder(cv=3, smooth=0.0)
+    assert_allclose(enc.fit_transform(X, y, groups=groups), expected)
+
+
+def test_fit_transform_groups_metadata_routing():
+    X = np.array([[0], [0], [1], [1], [2], [2]])
+    y = np.array([1.0, 2.0, 10.0, 12.0, 20.0, 22.0])
+    groups = np.array([0, 0, 1, 1, 2, 2])
+
+    with config_context(enable_metadata_routing=True):
+        enc = TargetEncoder(cv=3, smooth=0.0).set_fit_transform_request(groups=True)
+        Xt = enc.fit_transform(X, y, groups=groups)
+
+    assert Xt.shape == X.shape
 
 
 def test_use_regression_target():
