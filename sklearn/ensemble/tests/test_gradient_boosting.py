@@ -1688,3 +1688,24 @@ def test_criterion_param_deprecation(GradientBoosting):
     with pytest.warns(FutureWarning, match="criterion"):
         reg = GradientBoosting(criterion="friedman_mse")
         reg.fit(X, y)
+
+
+@pytest.mark.parametrize("GradientBoosting", GRADIENT_BOOSTING_ESTIMATORS)
+def test_criterion_param_equivalence(GradientBoosting, global_random_seed):
+    if GradientBoosting is GradientBoostingRegressor:
+        X, y = make_regression(n_samples=100, n_features=4, random_state=0)
+        X_test = X[:10]
+    else:
+        X, y = make_classification(n_samples=100, n_features=4, random_state=0)
+        X_test = X[:10]
+
+    common_params = {"random_state": global_random_seed, "n_estimators": 10}
+
+    with pytest.warns(FutureWarning, match="criterion"):
+        friedman_gb = GradientBoosting(
+            criterion="friedman_mse", **common_params
+        ).fit(X, y)
+
+    mse_gb = GradientBoosting(criterion="squared_error", **common_params).fit(X, y)
+
+    assert_allclose(friedman_gb.predict(X_test), mse_gb.predict(X_test))

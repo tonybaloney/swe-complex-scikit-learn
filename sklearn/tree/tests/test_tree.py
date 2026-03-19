@@ -3067,6 +3067,19 @@ def test_missing_values_and_constant_toy():
     assert tree.tree_.node_count == 3
 
 
-def test_friedman_mse_deprecation():
+def test_friedman_mse_deprecation_and_equivalence(global_random_seed):
+    X, y = datasets.make_regression(n_samples=50, n_features=4, random_state=0)
+    X_test = X[:10]
+    sample_weight = np.random.RandomState(global_random_seed).rand(X.shape[0])
+
     with pytest.warns(FutureWarning, match="friedman_mse"):
-        _ = DecisionTreeRegressor(criterion="friedman_mse")
+        friedman_tree = DecisionTreeRegressor(
+            criterion="friedman_mse", random_state=global_random_seed
+        ).fit(X, y, sample_weight=sample_weight)
+
+    mse_tree = DecisionTreeRegressor(
+        criterion="squared_error", random_state=global_random_seed
+    ).fit(X, y, sample_weight=sample_weight)
+
+    assert_allclose(friedman_tree.tree_.impurity, mse_tree.tree_.impurity)
+    assert_allclose(friedman_tree.predict(X_test), mse_tree.predict(X_test))
