@@ -2020,40 +2020,28 @@ def check_array_api_metric(
         for metric_a_val, metric_b_val in zip(metric_a, metric_b):
             _check_metric_matches(metric_a_val, metric_b_val, convert_a=convert_a)
 
+    check_matches = _check_each_metric_matches if isinstance(metric_np, tuple) else _check_metric_matches
+
     if numpy_as_array_works:
         metric_xp = metric(a_xp, b_xp, **metric_kwargs)
+        check_matches(metric_xp, metric_np)
 
-        # Handle cases where multiple return values are not of the same shape,
-        # e.g. precision_recall_curve:
-        if (
-            isinstance(metric_np, tuple)
-            and len(set([metric_val.shape for metric_val in metric_np])) > 1
-        ):
-            _check_each_metric_matches(metric_xp, metric_np)
+        metric_xp_mixed_1 = metric(a_np, b_xp, **metric_kwargs)
+        check_matches(metric_xp_mixed_1, metric_np)
 
-            metric_xp_mixed_1 = metric(a_np, b_xp, **metric_kwargs)
-            _check_each_metric_matches(metric_xp_mixed_1, metric_np)
-
-            metric_xp_mixed_2 = metric(a_xp, b_np, **metric_kwargs)
-            _check_each_metric_matches(metric_xp_mixed_2, metric_np)
-
-        else:
-            _check_metric_matches(metric_xp, metric_np)
-
-            metric_xp_mixed_1 = metric(a_np, b_xp, **metric_kwargs)
-            _check_metric_matches(metric_xp_mixed_1, metric_np)
-
-            metric_xp_mixed_2 = metric(a_xp, b_np, **metric_kwargs)
-            _check_metric_matches(metric_xp_mixed_2, metric_np)
+        metric_xp_mixed_2 = metric(a_xp, b_np, **metric_kwargs)
+        check_matches(metric_xp_mixed_2, metric_np)
 
     with config_context(array_api_dispatch=True):
         metric_xp = metric(a_xp, b_xp, **metric_kwargs)
+        check_matches(metric_xp, metric_np, convert_a=True)
 
-        # Handle cases where there are multiple return values, e.g. roc_curve:
-        if isinstance(metric_xp, tuple):
-            _check_each_metric_matches(metric_xp, metric_np, convert_a=True)
-        else:
-            _check_metric_matches(metric_xp, metric_np, convert_a=True)
+        if metric in METRICS_SUPPORTING_MIXED_NAMESPACE:
+            metric_xp_mixed_1 = metric(a_np, b_xp, **metric_kwargs)
+            check_matches(metric_xp_mixed_1, metric_np, convert_a=True)
+
+            metric_xp_mixed_2 = metric(a_xp, b_np, **metric_kwargs)
+            check_matches(metric_xp_mixed_2, metric_np, convert_a=True)
 
 
 def check_array_api_binary_classification_metric(
@@ -2337,6 +2325,11 @@ array_api_metric_checkers = {
         check_array_api_multilabel_classification_metric,
     ],
     precision_recall_curve: [check_array_api_binary_classification_metric],
+    average_precision_score: [
+        check_array_api_binary_classification_metric,
+        check_array_api_multiclass_classification_metric,
+        check_array_api_multilabel_classification_metric,
+    ],
     recall_score: [
         check_array_api_binary_classification_metric,
         check_array_api_multiclass_classification_metric,
@@ -2435,6 +2428,10 @@ array_api_metric_checkers = {
         check_array_api_binary_classification_metric,
     ],
     pairwise_distances: [check_array_api_metric_pairwise],
+}
+
+METRICS_SUPPORTING_MIXED_NAMESPACE = {
+    average_precision_score,
 }
 
 

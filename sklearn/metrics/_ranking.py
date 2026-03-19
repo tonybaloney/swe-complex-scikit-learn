@@ -21,7 +21,7 @@ from scipy.stats import rankdata
 
 from sklearn.exceptions import UndefinedMetricWarning
 from sklearn.metrics._base import _average_binary_score, _average_multiclass_ovo_score
-from sklearn.preprocessing import label_binarize
+from sklearn.preprocessing import LabelBinarizer, label_binarize
 from sklearn.utils import (
     assert_all_finite,
     check_array,
@@ -228,6 +228,7 @@ def average_precision_score(
     def _binary_uninterpolated_average_precision(
         y_true, y_score, pos_label=1, sample_weight=None
     ):
+        xp, _, device = get_namespace_and_device(y_true, y_score, sample_weight)
         precision, recall, _ = precision_recall_curve(
             y_true, y_score, pos_label=pos_label, sample_weight=sample_weight
         )
@@ -235,11 +236,17 @@ def average_precision_score(
         # The following works because the last entry of precision is
         # guaranteed to be 1, as returned by precision_recall_curve.
         # Due to numerical error, we can get `-0.0` and we therefore clip it.
-        return float(max(0.0, -np.sum(np.diff(recall) * np.array(precision)[:-1])))
+        return float(
+            xp.maximum(
+                xp.asarray(0.0, device=device),
+                -xp.sum(xp.diff(recall) * precision[:-1]),
+            )
+        )
 
     y_type = type_of_target(y_true, input_name="y_true")
+    xp, _, device = get_namespace_and_device(y_true, y_score, sample_weight)
 
-    present_labels = np.unique(y_true)
+    present_labels = xp.unique_values(y_true)
 
     if y_type == "binary":
         if len(present_labels) == 2 and pos_label not in present_labels:
@@ -260,7 +267,9 @@ def average_precision_score(
                 "Parameter pos_label is fixed to 1 for multiclass y_true. "
                 "Do not set pos_label or set pos_label to 1."
             )
-        y_true = label_binarize(y_true, classes=present_labels)
+        label_binarizer = LabelBinarizer(sparse_output=False)
+        label_binarizer.classes_ = present_labels
+        y_true = label_binarizer.transform(y_true)
 
     average_precision = partial(
         _binary_uninterpolated_average_precision, pos_label=pos_label
