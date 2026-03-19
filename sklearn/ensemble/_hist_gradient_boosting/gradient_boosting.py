@@ -719,7 +719,9 @@ class BaseHistGradientBoosting(BaseEstimator, ABC):
             random_state=self._random_seed,
             n_threads=n_threads,
         )
-        X_binned_train = self._bin_data(X_train, is_training_data=True)
+        X_binned_train = self._bin_data(
+            X_train, is_training_data=True, sample_weight=sample_weight_train
+        )
         if X_val is not None:
             X_binned_val = self._bin_data(X_val, is_training_data=False)
         else:
@@ -1218,7 +1220,7 @@ class BaseHistGradientBoosting(BaseEstimator, ABC):
         recent_improvements = [score > reference_score for score in recent_scores]
         return not any(recent_improvements)
 
-    def _bin_data(self, X, is_training_data):
+    def _bin_data(self, X, is_training_data, sample_weight=None):
         """Bin data X.
 
         If is_training_data, then fit the _bin_mapper attribute.
@@ -1234,7 +1236,8 @@ class BaseHistGradientBoosting(BaseEstimator, ABC):
             )
         tic = time()
         if is_training_data:
-            X_binned = self._bin_mapper.fit_transform(X)  # F-aligned array
+            self._bin_mapper.fit(X, sample_weight=sample_weight)
+            X_binned = self._bin_mapper.transform(X)  # F-aligned array
         else:
             X_binned = self._bin_mapper.transform(X)  # F-aligned array
             # We convert the array to C-contiguous since predicting is faster

@@ -487,3 +487,88 @@ def test_categorical_parameters(is_categorical, known_categories, match):
     )
     with pytest.raises(ValueError, match=match):
         bin_mapper.fit(X)
+
+
+def test_find_binning_thresholds_with_sample_weight():
+    """Check that _find_binning_thresholds with sample_weight gives the same
+    thresholds as repeating samples by their weight (few-distinct-values case)."""
+    rng = np.random.RandomState(42)
+    col_data = rng.normal(size=50).astype(X_DTYPE)
+    sample_weight = rng.randint(0, 10, size=50).astype(np.float64)
+
+    col_data_resampled = np.repeat(col_data, sample_weight.astype(int))
+
+    thresholds_weighted = _find_binning_thresholds(
+        col_data, max_bins=255, sample_weight=sample_weight
+    )
+    thresholds_resampled = _find_binning_thresholds(
+        col_data_resampled, max_bins=255
+    )
+
+    assert_allclose(thresholds_weighted, thresholds_resampled)
+
+
+def test_find_binning_thresholds_with_sample_weight_zero_weights():
+    """Check that zero-weight samples are excluded from threshold computation."""
+    col_data = np.array([1.0, 2.0, 3.0, 4.0, 5.0], dtype=X_DTYPE)
+    # Exclude value 3.0 by giving it weight 0
+    sample_weight = np.array([1.0, 1.0, 0.0, 1.0, 1.0])
+
+    thresholds = _find_binning_thresholds(
+        col_data, max_bins=255, sample_weight=sample_weight
+    )
+    # Without value 3.0, distinct values are [1, 2, 4, 5]
+    # Midpoints: [1.5, 3.0, 4.5]
+    expected = np.array([1.5, 3.0, 4.5], dtype=X_DTYPE)
+    assert_allclose(thresholds, expected)
+
+
+def test_bin_mapper_sample_weight_equivalence():
+    """Check that _BinMapper.fit with sample_weight gives the same bin
+    thresholds as fitting on repeated data (reproduces the bug report)."""
+    n_samples = 50
+    n_features = 2
+    rng = np.random.RandomState(42)
+
+    X = rng.normal(size=(n_samples, n_features)).astype(X_DTYPE)
+    sample_weight = rng.randint(0, 10, size=n_samples).astype(np.float64)
+    X_resampled = np.repeat(X, sample_weight.astype(int), axis=0)
+
+    bins_weighted = _BinMapper(n_bins=256).fit(X, sample_weight=sample_weight)
+    bins_resampled = _BinMapper(n_bins=256).fit(X_resampled)
+
+    for weighted_thresh, resampled_thresh in zip(
+        bins_weighted.bin_thresholds_, bins_resampled.bin_thresholds_
+    ):
+        assert_allclose(weighted_thresh, resampled_thresh)
+
+
+def test_bin_mapper_sample_weight_with_subsample():
+    """Check that subsampling properly handles sample weights."""
+    rng = np.random.RandomState(42)
+    n_samples = 1000
+    X = rng.normal(size=(n_samples, 1)).astype(X_DTYPE)
+    sample_weight = rng.uniform(0.1, 10, size=n_samples)
+
+    mapper = _BinMapper(n_bins=256, subsample=200, random_state=42)
+    mapper.fit(X, sample_weight=sample_weight)
+
+    # Verify the mapper was fitted and has the expected structure
+    assert len(mapper.bin_thresholds_) == 1
+    assert mapper.bin_thresholds_[0].dtype == X_DTYPE
+
+
+def test_bin_mapper_sample_weight_none_is_default():
+    """Check that sample_weight=None gives the same result as no weights."""
+    rng = np.random.RandomState(42)
+    X = rng.normal(size=(100, 2)).astype(X_DTYPE)
+
+    mapper_no_weight = _BinMapper(n_bins=256, random_state=0).fit(X)
+    mapper_none_weight = _BinMapper(n_bins=256, random_state=0).fit(
+        X, sample_weight=None
+    )
+
+    for thresh_no, thresh_none in zip(
+        mapper_no_weight.bin_thresholds_, mapper_none_weight.bin_thresholds_
+    ):
+        assert_array_equal(thresh_no, thresh_none)
