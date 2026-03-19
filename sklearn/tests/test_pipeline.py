@@ -1866,6 +1866,37 @@ def test_feature_union_set_output():
     assert_array_equal(X_trans.index, X_test.index)
 
 
+@pytest.mark.parametrize("output_type", ["pandas", "polars"])
+def test_feature_union_set_output_duplicate_column_names(output_type):
+    """Check FeatureUnion works with duplicate column names from transformers.
+
+    Non-regression test for:
+    https://github.com/scikit-learn/scikit-learn/issues/32853
+    """
+    lib = pytest.importorskip(output_type)
+
+    X = np.array([[1, 2], [3, 4], [5, 6]])
+    union = FeatureUnion(
+        [("scaler1", StandardScaler()), ("scaler2", StandardScaler())]
+    )
+    union.set_output(transform=output_type)
+    result = union.fit_transform(X)
+
+    assert isinstance(result, lib.DataFrame)
+    expected_columns = [
+        "scaler1__x0",
+        "scaler1__x1",
+        "scaler2__x0",
+        "scaler2__x1",
+    ]
+    assert list(result.columns) == expected_columns
+
+    # Also check transform produces the same result
+    result_transform = union.transform(X)
+    assert isinstance(result_transform, lib.DataFrame)
+    assert list(result_transform.columns) == expected_columns
+
+
 def test_feature_union_getitem():
     """Check FeatureUnion.__getitem__ returns expected results."""
     scalar = StandardScaler()
