@@ -5,7 +5,7 @@ from numbers import Real
 
 import numpy as np
 
-from sklearn.base import OneToOneFeatureMixin, _fit_context
+from sklearn.base import OneToOneFeatureMixin, _fit_context, _MetadataRequester
 from sklearn.preprocessing._encoders import _BaseEncoder
 from sklearn.preprocessing._target_encoder_fast import (
     _fit_encoding_fast,
@@ -29,7 +29,7 @@ from sklearn.utils.validation import (
 )
 
 
-class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
+class TargetEncoder(OneToOneFeatureMixin, _MetadataRequester, _BaseEncoder):
     """Target Encoder for regression and classification targets.
 
     Each category is encoded based on a shrunk estimate of the average target
@@ -161,6 +161,9 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
     target_mean_ : float
         The overall mean of the target. This value is only used in :meth:`transform`
         to encode categories.
+
+    cv_ : cross-validation generator
+        The validated cross-validation splitter used in :meth:`fit_transform`.
 
     n_features_in_ : int
         Number of features seen during :term:`fit`.
@@ -325,7 +328,7 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
 
         X_ordinal, X_known_mask, y_encoded, n_categories = self._fit_encodings_all(X, y)
 
-        cv = check_cv(
+        self.cv_ = check_cv(
             self.cv,
             y,
             classifier=self.target_type_ != "continuous",
@@ -344,10 +347,10 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         # appears in exactly one validation fold. Skip the validation check for
         # known non-overlapping splitters in scikit-learn:
         if not isinstance(
-            cv, (GroupKFold, KFold, StratifiedKFold, StratifiedGroupKFold)
+            self.cv_, (GroupKFold, KFold, StratifiedKFold, StratifiedGroupKFold)
         ):
             seen_count = np.zeros(X.shape[0])
-            for _, test_idx in cv.split(X, y, **routed_params.splitter.split):
+            for _, test_idx in self.cv_.split(X, y, **routed_params.splitter.split):
                 seen_count[test_idx] += 1
             if not np.all(seen_count == 1):
                 raise ValueError(
@@ -365,7 +368,7 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         else:
             X_out = np.empty_like(X_ordinal, dtype=np.float64)
 
-        for train_idx, test_idx in cv.split(X, y, **routed_params.splitter.split):
+        for train_idx, test_idx in self.cv_.split(X, y, **routed_params.splitter.split):
             X_train, y_train = X_ordinal[train_idx, :], y_encoded[train_idx]
             y_train_mean = np.mean(y_train, axis=0)
 
@@ -640,6 +643,7 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
             splitter=self.cv,
             method_mapping=MethodMapping().add(caller="fit_transform", callee="split"),
         )
+        router.add_self_request(self)
 
         return router
 

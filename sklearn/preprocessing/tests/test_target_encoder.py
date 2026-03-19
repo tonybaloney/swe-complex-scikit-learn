@@ -8,7 +8,9 @@ from numpy.testing import assert_allclose, assert_array_equal
 from sklearn.datasets import make_regression
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import Ridge
+from sklearn import config_context
 from sklearn.model_selection import (
+    GroupKFold,
     KFold,
     ShuffleSplit,
     StratifiedKFold,
@@ -733,6 +735,31 @@ def test_pandas_copy_on_write():
             with pd.option_context("mode.copy_on_write", True):
                 df = pd.DataFrame({"x": ["a", "b", "b"], "y": [4.0, 5.0, 6.0]})
                 TargetEncoder(target_type="continuous").fit(df[["x"]], df["y"])
+
+
+def test_target_encoder_exposes_cv_():
+    X = np.array([["a"], ["a"], ["b"], ["b"]], dtype=object)
+    y = np.array([0, 1, 0, 1])
+
+    encoder = TargetEncoder(cv=2, shuffle=False)
+    encoder.fit_transform(X, y)
+
+    assert isinstance(encoder.cv_, StratifiedKFold)
+
+
+def test_target_encoder_routes_groups_to_cv(global_random_seed):
+    X = np.array([["a"], ["a"], ["b"], ["b"], ["c"], ["c"]], dtype=object)
+    y = np.array([0, 1, 0, 1, 0, 1])
+    groups = np.array([0, 0, 1, 1, 2, 2])
+
+    encoder = TargetEncoder(cv=GroupKFold(n_splits=3)).set_fit_transform_request(
+        groups=True
+    )
+
+    with config_context(enable_metadata_routing=True):
+        encoder.fit_transform(X, y, groups=groups)
+
+    assert_array_equal(encoder.cv_.groups, groups)
 
 
 def test_target_encoder_raises_cv_overlap(global_random_seed):
