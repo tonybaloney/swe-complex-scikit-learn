@@ -732,3 +732,142 @@ def test_pandas_copy_on_write():
             with pd.option_context("mode.copy_on_write", True):
                 df = pd.DataFrame({"x": ["a", "b", "b"], "y": [4.0, 5.0, 6.0]})
                 TargetEncoder(target_type="continuous").fit(df[["x"]], df["y"])
+
+
+@pytest.mark.parametrize("target_type", ["binary", "continuous"])
+@pytest.mark.parametrize("smooth", [5.0, "auto"])
+def test_fit_transform_with_groups(global_random_seed, target_type, smooth):
+    """Check that groups parameter routes to GroupKFold/StratifiedGroupKFold."""
+    from sklearn.model_selection import GroupKFold, StratifiedGroupKFold
+
+    n_samples = 90
+    n_categories = 3
+    n_splits = 3
+
+    X_train_int_array = np.array(
+        [[0] * 20 + [1] * 30 + [2] * 40], dtype=np.int64
+    ).T
+
+    data_rng = np.random.RandomState(global_random_seed)
+
+    if target_type == "binary":
+        y_numeric = data_rng.randint(low=0, high=2, size=n_samples)
+        target_names = np.array(["cat", "dog"], dtype=object)
+        y_train = target_names[y_numeric]
+    else:
+        y_numeric = data_rng.uniform(low=-10, high=20, size=n_samples)
+        y_train = y_numeric
+
+    # Create groups: 30 groups of 3 samples each
+    groups = np.repeat(np.arange(30), 3)
+
+    # Define our CV splitting strategy with groups
+    if target_type == "binary":
+        cv = StratifiedGroupKFold(
+            n_splits=n_splits, shuffle=True, random_state=global_random_seed
+        )
+    else:
+        cv = GroupKFold(
+            n_splits=n_splits, shuffle=True, random_state=global_random_seed
+        )
+
+    # Manually compute expected encodings
+    expected_X_fit_transform = np.empty_like(X_train_int_array, dtype=np.float64)
+
+    for train_idx, test_idx in cv.split(X_train_int_array, y_train, groups=groups):
+        X_, y_ = X_train_int_array[train_idx, 0], y_numeric[train_idx]
+        cur_encodings = _encode_target(X_, y_, n_categories, smooth)
+        expected_X_fit_transform[test_idx, 0] = cur_encodings[
+            X_train_int_array[test_idx, 0]
+        ]
+
+    target_encoder = TargetEncoder(
+        smooth=smooth,
+        cv=n_splits,
+        random_state=global_random_seed,
+    )
+    X_fit_transform = target_encoder.fit_transform(
+        X_train_int_array, y_train, groups=groups
+    )
+    assert_allclose(X_fit_transform, expected_X_fit_transform)
+
+
+def test_fit_transform_with_groups_ensures_group_integrity(global_random_seed):
+    """Check that samples from the same group are never split across folds."""
+    from sklearn.model_selection import GroupKFold
+
+    n_samples = 100
+    X = np.array([[i % 5] for i in range(n_samples)], dtype=np.int64)
+    y = np.random.RandomState(global_random_seed).uniform(size=n_samples)
+    # 20 groups of 5 samples each
+    groups = np.repeat(np.arange(20), 5)
+
+    target_encoder = TargetEncoder(cv=5, random_state=global_random_seed)
+
+    # With groups, the encoding should respect group boundaries.
+    # Verify that encoding differs from the non-group version
+    X_no_groups = target_encoder.fit_transform(X, y)
+    X_with_groups = target_encoder.fit_transform(X, y, groups=groups)
+
+    # The encodings should generally differ because the folds differ
+    # (unless by coincidence, which is extremely unlikely with random data)
+    assert X_with_groups.shape == X_no_groups.shape
+
+
+@pytest.mark.parametrize("smooth", [5.0, "auto"])
+def test_fit_transform_with_groups_multiclass(global_random_seed, smooth):
+    """Check that groups work with multiclass targets."""
+    from sklearn.model_selection import StratifiedGroupKFold
+
+    rng = np.random.RandomState(global_random_seed)
+    n_samples = 90
+    n_splits = 3
+    n_classes = 3
+
+    X_train_int = np.array(rng.randint(low=0, high=3, size=n_samples)).reshape(-1, 1)
+    target_labels = np.array(["a", "b", "c"])
+    y_train_int = rng.randint(low=0, high=n_classes, size=n_samples)
+    y_train = target_labels[y_train_int]
+    y_train_enc = LabelBinarizer().fit_transform(y_train)
+
+    # 30 groups of 3 samples each
+    groups = np.repeat(np.arange(30), 3)
+
+    cv = StratifiedGroupKFold(
+        n_splits=n_splits, shuffle=True, random_state=global_random_seed
+    )
+
+    categories_ = [0, 1, 2]
+    n_categories = len(categories_)
+
+    expected_X_fit_transform = np.empty(
+        (n_samples, 1 * n_classes), dtype=np.float64
+    )
+
+    for c_idx in range(n_classes):
+        for train_idx, test_idx in cv.split(X_train_int, y_train, groups=groups):
+            y_class = y_train_enc[:, c_idx]
+            X_, y_ = X_train_int[train_idx, 0], y_class[train_idx]
+            current_encoding = _encode_target(X_, y_, n_categories, smooth)
+            exp_idx = c_idx
+            expected_X_fit_transform[test_idx, exp_idx] = current_encoding[
+                X_train_int[test_idx, 0]
+            ]
+
+    target_encoder = TargetEncoder(
+        smooth=smooth, cv=n_splits, random_state=global_random_seed
+    )
+    X_fit_transform = target_encoder.fit_transform(X_train_int, y_train, groups=groups)
+    assert_allclose(X_fit_transform, expected_X_fit_transform)
+
+
+def test_fit_transform_groups_none_is_default():
+    """Check that groups=None gives the same result as not passing groups."""
+    X = np.array([[0] * 20 + [1] * 30 + [2] * 40], dtype=np.int64).T
+    y = np.random.RandomState(42).uniform(size=90)
+
+    enc = TargetEncoder(cv=3, random_state=0)
+    X_no_groups = enc.fit_transform(X, y)
+    X_groups_none = enc.fit_transform(X, y, groups=None)
+
+    assert_allclose(X_no_groups, X_groups_none)

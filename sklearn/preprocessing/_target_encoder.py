@@ -97,7 +97,9 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
     cv : int, default=5
         Determines the number of folds in the :term:`cross fitting` strategy used in
         :meth:`fit_transform`. For classification targets, `StratifiedKFold` is used
-        and for continuous targets, `KFold` is used.
+        and for continuous targets, `KFold` is used. When `groups` are provided
+        to :meth:`fit_transform`, `GroupKFold` is used for continuous targets and
+        `StratifiedGroupKFold` is used for classification targets.
 
     shuffle : bool, default=True
         Whether to shuffle the data in :meth:`fit_transform` before splitting into
@@ -243,7 +245,7 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         return self
 
     @_fit_context(prefer_skip_nested_validation=True)
-    def fit_transform(self, X, y):
+    def fit_transform(self, X, y, groups=None):
         """Fit :class:`TargetEncoder` and transform `X` with the target encoding.
 
         This method uses a :term:`cross fitting` scheme to prevent target leakage
@@ -263,6 +265,16 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         y : array-like of shape (n_samples,)
             The target data used to encode the categories.
 
+        groups : array-like of shape (n_samples,), default=None
+            Group labels for the samples. When provided, `GroupKFold` or
+            `StratifiedGroupKFold` is used for the internal cross-fitting
+            instead of `KFold` or `StratifiedKFold`. This ensures that
+            samples belonging to the same group are not split across
+            training and validation folds, which is useful for longitudinal
+            or clustered data.
+
+            .. versionadded:: 1.7
+
         Returns
         -------
         X_trans : ndarray of shape (n_samples, n_features) or \
@@ -270,7 +282,9 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
             Transformed input.
         """
         from sklearn.model_selection import (  # avoid circular import
+            GroupKFold,
             KFold,
+            StratifiedGroupKFold,
             StratifiedKFold,
         )
 
@@ -279,12 +293,28 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         # The cv splitter is voluntarily restricted to *KFold to enforce non
         # overlapping validation folds, otherwise the fit_transform output will
         # not be well-specified.
-        if self.target_type_ == "continuous":
-            cv = KFold(self.cv, shuffle=self.shuffle, random_state=self.random_state)
+        if groups is not None:
+            if self.target_type_ == "continuous":
+                cv = GroupKFold(
+                    self.cv,
+                    shuffle=self.shuffle,
+                    random_state=self.random_state,
+                )
+            else:
+                cv = StratifiedGroupKFold(
+                    self.cv,
+                    shuffle=self.shuffle,
+                    random_state=self.random_state,
+                )
         else:
-            cv = StratifiedKFold(
-                self.cv, shuffle=self.shuffle, random_state=self.random_state
-            )
+            if self.target_type_ == "continuous":
+                cv = KFold(
+                    self.cv, shuffle=self.shuffle, random_state=self.random_state
+                )
+            else:
+                cv = StratifiedKFold(
+                    self.cv, shuffle=self.shuffle, random_state=self.random_state
+                )
 
         # If 'multiclass' multiply axis=1 by num classes else keep shape the same
         if self.target_type_ == "multiclass":
@@ -295,7 +325,7 @@ class TargetEncoder(OneToOneFeatureMixin, _BaseEncoder):
         else:
             X_out = np.empty_like(X_ordinal, dtype=np.float64)
 
-        for train_idx, test_idx in cv.split(X, y):
+        for train_idx, test_idx in cv.split(X, y, groups=groups):
             X_train, y_train = X_ordinal[train_idx, :], y_encoded[train_idx]
             y_train_mean = np.mean(y_train, axis=0)
 
