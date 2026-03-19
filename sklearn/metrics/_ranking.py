@@ -29,8 +29,10 @@ from sklearn.utils import (
     column_or_1d,
 )
 from sklearn.utils._array_api import (
+    _convert_to_numpy,
     _max_precision_float_dtype,
     get_namespace_and_device,
+    move_to,
     size,
 )
 from sklearn.utils._encode import _encode, _unique
@@ -236,11 +238,18 @@ def average_precision_score(
         # The following works because the last entry of precision is
         # guaranteed to be 1, as returned by precision_recall_curve.
         # Due to numerical error, we can get `-0.0` and we therefore clip it.
-        return float(max(0.0, -np.sum(np.diff(recall) * np.array(precision)[:-1])))
+        xp, _, _device = get_namespace_and_device(precision, recall)
+        return float(max(0.0, -xp.sum(xp.diff(recall) * precision[:-1])))
+
+    xp, _, device = get_namespace_and_device(y_true, y_score)
+
+    y_true, y_score, sample_weight = move_to(
+        y_true, y_score, sample_weight, xp=xp, device=device
+    )
 
     y_type = type_of_target(y_true, input_name="y_true")
 
-    present_labels = np.unique(y_true)
+    present_labels = _convert_to_numpy(xp.unique_values(xp.asarray(y_true)), xp)
 
     if y_type == "binary":
         if len(present_labels) == 2 and pos_label not in present_labels:
@@ -1142,7 +1151,7 @@ def precision_recall_curve(
             "No positive class found in y_true, "
             "recall is set to one for all thresholds."
         )
-        recall = xp.full(tps.shape, 1.0)
+        recall = xp.full(tps.shape, 1.0, device=device)
     else:
         recall = tps / tps[-1]
 

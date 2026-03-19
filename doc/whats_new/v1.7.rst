@@ -178,6 +178,10 @@ See :ref:`array_api` for more details.
 - |Feature| :func:`sklearn.metrics.jaccard_score` now supports Array API compatible inputs.
   By :user:`Omar Salman <OmarManzoor>` :pr:`31204`
 
+- |Feature| :func:`sklearn.metrics.average_precision_score` now supports Array API
+  compatible inputs.
+  :pr:`32912`
+
 - array-api-compat and array-api-extra are now vendored within the
   scikit-learn source. Users of the experimental array API standard
   support no longer need to install array-api-compat in their environment.
