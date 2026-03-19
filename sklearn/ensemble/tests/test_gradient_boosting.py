@@ -1688,3 +1688,20 @@ def test_criterion_param_deprecation(GradientBoosting):
     with pytest.warns(FutureWarning, match="criterion"):
         reg = GradientBoosting(criterion="friedman_mse")
         reg.fit(X, y)
+
+
+@pytest.mark.parametrize("GradientBoosting", GRADIENT_BOOSTING_ESTIMATORS)
+def test_criterion_parameter_has_no_effect(GradientBoosting):
+    X_reg, y_reg = make_regression(n_samples=20, n_features=1, random_state=0)
+    estimator = GradientBoosting(n_estimators=10, random_state=0)
+    fit_params = (X, y) if GradientBoosting is GradientBoostingClassifier else (X_reg, y_reg)
+
+    expected = estimator.fit(*fit_params).predict(T)
+
+    with pytest.warns(FutureWarning, match="criterion"):
+        estimator = GradientBoosting(
+            criterion="friedman_mse", n_estimators=10, random_state=0
+        )
+        actual = estimator.fit(*fit_params).predict(T)
+
+    assert_allclose(actual, expected)
