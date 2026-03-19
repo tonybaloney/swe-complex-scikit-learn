@@ -1015,11 +1015,13 @@ def test_matthews_corrcoef(global_random_seed):
     assert_almost_equal(matthews_corrcoef(y_true, y_true_inv2), -1)
 
     # For the zero vector case, the corrcoef cannot be calculated and should
-    # output 0
-    assert_almost_equal(matthews_corrcoef([0, 0, 0, 0], [0, 0, 0, 0]), 0.0)
+    # output 0 (with a warning by default)
+    with pytest.warns(UndefinedMetricWarning, match="matthews_corrcoef is ill-defined"):
+        assert_almost_equal(matthews_corrcoef([0, 0, 0, 0], [0, 0, 0, 0]), 0.0)
 
     # And also for any other vector with 0 variance
-    assert_almost_equal(matthews_corrcoef(y_true, ["a"] * len(y_true)), 0.0)
+    with pytest.warns(UndefinedMetricWarning, match="matthews_corrcoef is ill-defined"):
+        assert_almost_equal(matthews_corrcoef(y_true, ["a"] * len(y_true)), 0.0)
 
     # These two vectors have 0 correlation and hence mcc should be 0
     y_1 = [1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1]
@@ -3771,3 +3773,72 @@ def test_pos_label_in_brier_score_metrics_array_api(
         metric_pos_2 = prob_metric(y_true_pos_2, y_prob)
 
     assert metric_pos_1 == pytest.approx(metric_pos_2)
+
+
+@pytest.mark.parametrize("zero_division", [0.0, 1.0, np.nan])
+def test_accuracy_score_zero_division_no_warning(zero_division):
+    """Check that no warning is emitted when zero_division is explicitly set."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = accuracy_score([], [], zero_division=zero_division)
+    if np.isnan(zero_division):
+        assert np.isnan(result)
+    else:
+        assert result == zero_division
+
+
+def test_accuracy_score_zero_division_warning():
+    """Check that a warning is emitted when y_true and y_pred are empty."""
+    msg = "accuracy_score is ill-defined and set to 0.0"
+    with pytest.warns(UndefinedMetricWarning, match=msg):
+        result = accuracy_score([], [])
+    assert result == 0.0
+
+
+@pytest.mark.parametrize("zero_division", [0.0, 1.0, np.nan])
+def test_cohen_kappa_score_zero_division_no_warning(zero_division):
+    """Check that no warning is emitted when zero_division is explicitly set."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UndefinedMetricWarning)
+        result = cohen_kappa_score([0, 0, 0], [0, 0, 0], zero_division=zero_division)
+    if np.isnan(zero_division):
+        assert np.isnan(result)
+    else:
+        assert result == zero_division
+
+
+def test_cohen_kappa_score_zero_division_warning():
+    """Check that a warning is emitted for a zero division case."""
+    msg = "cohen_kappa_score is ill-defined and set to 0.0"
+    with pytest.warns(UndefinedMetricWarning, match=msg):
+        result = cohen_kappa_score([0, 0, 0], [0, 0, 0])
+    assert result == 0.0
+
+
+@pytest.mark.parametrize("zero_division", [0.0, 1.0, np.nan])
+def test_matthews_corrcoef_zero_division_no_warning(zero_division):
+    """Check that no warning is emitted when zero_division is explicitly set."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UndefinedMetricWarning)
+        result = matthews_corrcoef(
+            [0, 0, 0, 0], [0, 0, 0, 0], zero_division=zero_division
+        )
+    if np.isnan(zero_division):
+        assert np.isnan(result)
+    else:
+        assert result == zero_division
+
+
+def test_matthews_corrcoef_zero_division_warning():
+    """Check that a warning is emitted for a zero division case."""
+    msg = "matthews_corrcoef is ill-defined and set to 0.0"
+    with pytest.warns(UndefinedMetricWarning, match=msg):
+        result = matthews_corrcoef([0, 0, 0, 0], [0, 0, 0, 0])
+    assert result == 0.0
+
+
+def test_classification_report_empty_input():
+    """Check that classification_report raises error for empty input."""
+    msg = "classification_report is not defined for empty y_true and y_pred"
+    with pytest.raises(ValueError, match=msg):
+        classification_report([], [])
