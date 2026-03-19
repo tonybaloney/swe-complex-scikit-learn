@@ -3636,7 +3636,14 @@ def test_confusion_matrix_array_api(array_namespace, device, _):
 
 
 @pytest.mark.parametrize(
-    "prob_metric", [brier_score_loss, log_loss, d2_brier_score, d2_log_loss_score]
+    "prob_metric",
+    [
+        average_precision_score,
+        brier_score_loss,
+        log_loss,
+        d2_brier_score,
+        d2_log_loss_score,
+    ],
 )
 @pytest.mark.parametrize("str_y_true", [False, True])
 @pytest.mark.parametrize("use_sample_weight", [False, True])
@@ -3704,7 +3711,14 @@ def test_probabilistic_metrics_array_api(
 
 
 @pytest.mark.parametrize(
-    "prob_metric", [brier_score_loss, log_loss, d2_brier_score, d2_log_loss_score]
+    "prob_metric",
+    [
+        average_precision_score,
+        brier_score_loss,
+        log_loss,
+        d2_brier_score,
+        d2_log_loss_score,
+    ],
 )
 @pytest.mark.parametrize("use_sample_weight", [False, True])
 @pytest.mark.parametrize(
