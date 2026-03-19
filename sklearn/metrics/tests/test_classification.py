@@ -2549,6 +2549,13 @@ def test__check_targets_raises_on_empty_inputs():
         _check_targets(np.array([]), np.array([]))
 
 
+@pytest.mark.parametrize("output_dict", [True, False])
+def test_classification_report_raises_on_empty_inputs(output_dict):
+    msg = "Found empty input array (e.g., `y_true` or `y_pred`) while a minimum of 1"
+    with pytest.raises(ValueError, match=re.escape(msg)):
+        classification_report([], [], output_dict=output_dict)
+
+
 def test__check_targets_multiclass_with_both_y_true_and_y_pred_binary():
     # https://github.com/scikit-learn/scikit-learn/issues/8098
     y_true = [0, 1]
