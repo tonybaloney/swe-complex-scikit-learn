@@ -1866,6 +1866,30 @@ def test_feature_union_set_output():
     assert_array_equal(X_trans.index, X_test.index)
 
 
+@pytest.mark.parametrize("output_type", ["pandas", "polars"])
+def test_feature_union_set_output_duplicate_columns(output_type):
+    """Test FeatureUnion with set_output renames columns before hstacking.
+
+    Non-regression test for containers that do not allow duplicate column names
+    (e.g., polars).
+    """
+    lib = pytest.importorskip(output_type)
+
+    X = np.array([[1, 2], [3, 4], [5, 6]], dtype=np.float64)
+    union = FeatureUnion(
+        [("scaler1", StandardScaler()), ("scaler2", StandardScaler())]
+    )
+    union.set_output(transform=output_type)
+    result = union.fit_transform(X)
+
+    assert isinstance(result, lib.DataFrame)
+    expected_columns = union.get_feature_names_out()
+    if output_type == "pandas":
+        assert_array_equal(result.columns, expected_columns)
+    else:
+        assert result.columns == list(expected_columns)
+
+
 def test_feature_union_getitem():
     """Check FeatureUnion.__getitem__ returns expected results."""
     scalar = StandardScaler()
