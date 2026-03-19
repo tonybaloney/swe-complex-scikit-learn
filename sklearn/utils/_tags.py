@@ -271,6 +271,11 @@ def get_tags(estimator) -> Tags:
         The estimator tags.
     """
 
+    # If __sklearn_tags__ is not defined anywhere in the MRO, the estimator does
+    # not inherit from BaseEstimator. Return default tags rather than raising.
+    if not any("__sklearn_tags__" in cls.__dict__ for cls in type(estimator).__mro__):
+        return Tags(estimator_type=None, target_tags=TargetTags(required=False))
+
     try:
         tags = estimator.__sklearn_tags__()
     except AttributeError as exc:
@@ -279,7 +284,6 @@ def get_tags(estimator) -> Tags:
             # `super().__sklearn_tags__()` but there is no `__sklearn_tags__`
             # method in the base class. Typically happens when only inheriting
             # from Mixins.
-
             raise AttributeError(
                 f"The following error was raised: {exc}. It seems that "
                 "there are no classes that implement `__sklearn_tags__` "

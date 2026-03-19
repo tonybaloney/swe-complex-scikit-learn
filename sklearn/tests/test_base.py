@@ -334,6 +334,27 @@ def test_is_clusterer(estimator, expected_result):
     assert is_clusterer(estimator) == expected_result
 
 
+def test_estimator_type_checks_without_base_estimator():
+    """Test that is_classifier/is_regressor/is_outlier_detector return False
+    for estimators that do not inherit from BaseEstimator.
+
+    Non-regression test for:
+    https://github.com/scikit-learn/scikit-learn/issues/32565
+    """
+
+    class MyEstimator:
+        def fit(self, X, y=None):
+            return self
+
+        def predict(self, X):
+            return None
+
+    est = MyEstimator()
+    assert not is_classifier(est)
+    assert not is_regressor(est)
+    assert not is_clusterer(est)
+
+
 def test_set_params():
     # test nested estimator parameter setting
     clf = Pipeline([("svc", SVC())])

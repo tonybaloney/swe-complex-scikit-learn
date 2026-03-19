@@ -110,6 +110,7 @@ def test_tags_no_sklearn_tags_concrete_implementation():
         my_pipeline.fit(X, y).predict(X)
 
     # 2nd case, the estimator doesn't implement `__sklearn_tags__` at all.
+    # `get_tags` should return default tags.
     class MyEstimator2:
         def __init__(self, *, param=1):
             self.param = param
@@ -121,9 +122,8 @@ def test_tags_no_sklearn_tags_concrete_implementation():
         def predict(self, X):
             return np.full(shape=X.shape[0], fill_value=self.param)
 
-    my_pipeline = Pipeline([("estimator", MyEstimator2(param=1))])
-    with pytest.raises(AttributeError, match="The following error was raised"):
-        my_pipeline.fit(X, y).predict(X)
+    tags = get_tags(MyEstimator2(param=1))
+    assert tags.estimator_type is None
 
     # check that we still raise an error if it is not an AttributeError or related to
     # __sklearn_tags__
