@@ -729,14 +729,13 @@ def test_multinomial_cv_iris(use_legacy_attributes):
     assert np.all(clf.scores_ == 0.0)
 
     # We use a proper scoring rule, i.e. the Brier score, to evaluate our classifier.
-    # Because of a bug in LogisticRegressionCV, we need to create our own scoring
-    # function to pass explicitly the labels.
+    # LogisticRegressionCV now automatically passes labels to scorers that support it,
+    # so we no longer need to provide labels explicitly.
     scoring = make_scorer(
         brier_score_loss,
         greater_is_better=False,
         response_method="predict_proba",
         scale_by_half=True,
-        labels=classes,
     )
     # We set small Cs, that is strong penalty as the best C is likely the smallest one.
     clf = LogisticRegressionCV(
@@ -749,6 +748,24 @@ def test_multinomial_cv_iris(use_legacy_attributes):
     assert np.all(brier_scores > 0.7)
     # But the best score should be better than the worst value of 1.
     assert np.min(brier_scores) < 0.8
+
+
+@pytest.mark.parametrize("scoring", ["neg_log_loss", "neg_brier_score"])
+def test_logistic_regression_cv_scoring_with_rare_class(scoring):
+    """Check LogisticRegressionCV works with scorers when a class is absent from
+    some CV folds.
+
+    Non-regression test for https://github.com/scikit-learn/scikit-learn/issues/14857
+    """
+    X, y = load_iris(return_X_y=True)
+    # Make class 2 very rare so some folds won't have it.
+    rare_indices = np.where(y == 2)[0]
+    keep_indices = np.concatenate([np.where(y != 2)[0], rare_indices[:2]])
+    X, y = X[keep_indices], y[keep_indices]
+
+    clf = LogisticRegressionCV(scoring=scoring, cv=3, random_state=42)
+    # This should not raise an error.
+    clf.fit(X, y)
 
 
 def test_logistic_regression_solvers(global_random_seed):

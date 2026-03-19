@@ -5,8 +5,10 @@ Logistic Regression
 # Authors: The scikit-learn developers
 # SPDX-License-Identifier: BSD-3-Clause
 
+import copy
 import numbers
 import warnings
+from inspect import signature as _signature
 from numbers import Integral, Real
 
 import numpy as np
@@ -750,6 +752,19 @@ def _log_reg_scoring_path(
     scores = list()
 
     scoring = get_scorer(scoring)
+    # Pass labels=classes to scorers whose underlying score function supports
+    # it (e.g. log_loss, brier_score_loss). This avoids errors when not all
+    # class labels are present in y_test for a given CV fold.
+    if (
+        scoring is not None
+        and hasattr(scoring, "_score_func")
+        and hasattr(scoring, "_kwargs")
+        and "labels" in _signature(scoring._score_func).parameters
+        and "labels" not in (scoring._kwargs or {})
+    ):
+        scoring = copy.deepcopy(scoring)
+        scoring._kwargs["labels"] = classes
+
     for w in coefs:
         if fit_intercept:
             log_reg.coef_ = w[..., :-1]
@@ -763,9 +778,6 @@ def _log_reg_scoring_path(
         else:
             score_params = score_params or {}
             score_params = _check_method_params(X=X, params=score_params, indices=test)
-            # FIXME: If scoring = "neg_brier_score" and if not all class labels
-            # are present in y_test, the following fails. Maybe we can pass
-            # "labels=classes" to the call of scoring.
             scores.append(scoring(log_reg, X_test, y_test, **score_params))
     return coefs, Cs, np.array(scores), n_iter
 
