@@ -1504,6 +1504,19 @@ def test_classification_report_no_labels_target_names_unequal_length():
         classification_report(y_true, y_pred, target_names=target_names)
 
 
+@pytest.mark.parametrize(
+    "kwargs", [{}, {"output_dict": True, "zero_division": np.nan}]
+)
+def test_classification_report_empty_inputs_raises(kwargs):
+    err_msg = (
+        "Found empty input array \(e\.g\., `y_true` or `y_pred`\) while a minimum "
+        "of 1 sample is required\."
+    )
+
+    with pytest.raises(ValueError, match=err_msg):
+        classification_report([], [], **kwargs)
+
+
 @pytest.mark.filterwarnings(r"ignore::sklearn.exceptions.UndefinedMetricWarning")
 def test_multilabel_classification_report():
     n_classes = 4
