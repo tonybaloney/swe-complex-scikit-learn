@@ -880,6 +880,11 @@ def test_sgd_proba(klass):
         p = clf.predict_proba([x])
         assert_array_almost_equal(p[0], [1 / 3.0] * 3)
 
+    clf.classes_ = np.array([0, 1, 2])
+    clf.coef_ = np.full((3, 1), -1000.0)
+    clf.intercept_ = np.full(3, -1000.0)
+    assert_array_almost_equal(clf.predict_proba([[1.0]]), [[1 / 3.0] * 3])
+
 
 @pytest.mark.parametrize("klass", [SGDClassifier, SparseSGDClassifier])
 def test_sgd_l1(klass):
