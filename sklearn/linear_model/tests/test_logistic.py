@@ -1913,6 +1913,32 @@ def test_LogisticRegressionCV_on_folds():
             )
 
 
+def test_logistic_regression_cv_scores_with_missing_class_in_fold():
+    X, y = make_classification(
+        n_samples=100,
+        n_classes=3,
+        n_clusters_per_class=1,
+        n_informative=6,
+        n_redundant=0,
+        weights=[0.49, 0.49, 0.02],
+        random_state=0,
+    )
+    assert np.count_nonzero(y == 2) == 2
+
+    cv = StratifiedKFold(3)
+    clf = LogisticRegressionCV(
+        cv=cv,
+        scoring="neg_log_loss",
+        multi_class="multinomial",
+        random_state=0,
+        use_legacy_attributes=False,
+    )
+
+    clf.fit(X, y)
+
+    assert clf.C_.shape == (1,)
+
+
 # TODO(1.10): remove whole test with the removal of penalty
 @pytest.mark.filterwarnings("ignore:.*'penalty' was deprecated.*:FutureWarning")
 def test_l1_ratio_non_elasticnet():

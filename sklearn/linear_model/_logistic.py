@@ -763,9 +763,12 @@ def _log_reg_scoring_path(
         else:
             score_params = score_params or {}
             score_params = _check_method_params(X=X, params=score_params, indices=test)
-            # FIXME: If scoring = "neg_brier_score" and if not all class labels
-            # are present in y_test, the following fails. Maybe we can pass
-            # "labels=classes" to the call of scoring.
+            scoring_kwargs = getattr(scoring, "_kwargs", {})
+            if scoring_kwargs.get("labels") is None and scoring._score_func in {
+                log_loss,
+                brier_score_loss,
+            }:
+                score_params = {**score_params, "labels": classes}
             scores.append(scoring(log_reg, X_test, y_test, **score_params))
     return coefs, Cs, np.array(scores), n_iter
 
