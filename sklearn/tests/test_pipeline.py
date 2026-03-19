@@ -1866,6 +1866,31 @@ def test_feature_union_set_output():
     assert_array_equal(X_trans.index, X_test.index)
 
 
+@pytest.mark.parametrize("transform_output", ["pandas", "polars"])
+def test_feature_union_set_output_verbose_feature_names(transform_output):
+    if transform_output == "pandas":
+        pytest.importorskip("pandas")
+    else:
+        pl = pytest.importorskip("polars")
+
+    union = FeatureUnion(
+        [("scaler1", StandardScaler()), ("scaler2", StandardScaler())]
+    ).set_output(transform=transform_output)
+
+    X = np.asarray([[1, 2], [3, 4], [5, 6]])
+    X_trans = union.fit_transform(X)
+    expected_feature_names = [
+        "scaler1__x0",
+        "scaler1__x1",
+        "scaler2__x0",
+        "scaler2__x1",
+    ]
+
+    assert list(X_trans.columns) == expected_feature_names
+    if transform_output == "polars":
+        assert isinstance(X_trans, pl.DataFrame)
+
+
 def test_feature_union_getitem():
     """Check FeatureUnion.__getitem__ returns expected results."""
     scalar = StandardScaler()

@@ -1200,15 +1200,9 @@ class ColumnTransformer(TransformerMixin, _BaseComposition):
                             "names."
                         )
 
-                names_idx = 0
-                for X in Xs:
-                    if X.shape[1] == 0:
-                        continue
-                    names_out = feature_names_outs[names_idx : names_idx + X.shape[1]]
-                    adapter.rename_columns(X, names_out)
-                    names_idx += X.shape[1]
-
-                output = adapter.hstack(Xs)
+                output = adapter.hstack(
+                    Xs, n_samples=n_samples, columns=feature_names_outs
+                )
                 output_samples = output.shape[0]
                 if output_samples != n_samples:
                     raise ValueError(

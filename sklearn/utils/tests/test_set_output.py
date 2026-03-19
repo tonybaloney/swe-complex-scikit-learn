@@ -128,6 +128,20 @@ def test_polars_adapter():
 
     assert_frame_equal(X_stacked, expected_df)
 
+    X_df_1 = pl.DataFrame([[1, 2], [3, 4]], schema=["a", "b"], orient="row")
+    X_df_2 = pl.DataFrame([[5, 6], [7, 8]], schema=["a", "b"], orient="row")
+    X_stacked = adapter.hstack(
+        [X_df_1, X_df_2], columns=["x__a", "x__b", "y__a", "y__b"]
+    )
+    expected_df = pl.DataFrame(
+        [[1, 2, 5, 6], [3, 4, 7, 8]],
+        schema=["x__a", "x__b", "y__a", "y__b"],
+        orient="row",
+    )
+    assert_frame_equal(X_stacked, expected_df)
+    assert list(X_df_1.columns) == ["a", "b"]
+    assert list(X_df_2.columns) == ["a", "b"]
+
     # check the behavior of the inplace parameter in `create_container`
     # we should trigger a copy
     X_df = pl.DataFrame([[1, 2], [1, 3]], schema=["a", "b"], orient="row")
